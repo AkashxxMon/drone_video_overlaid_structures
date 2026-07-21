@@ -1,0 +1,3 @@
+﻿Name,timestamp,dyaw,dpitch,droll,de,dn,du,params_active,n_keyframes,tie_points,sane_angle_deg,sane_pos_m,n_ok,n_sane
+DJI_20260618131611_0001_V.MP4,2026-07-21 13:50:27,0.9,-1.2,0.2,-10.2,10.7,-9.0,"dyaw,dpitch,droll,de,dn,du",52,2000,20,100,101,52
+DJI_20260709103913_0001_V.MP4,2026-07-21 15:15:42,-2.814,-2.153,0.0,0.0,0.0,4.599,"dyaw,dpitch,du",13,2000,20.0,100.0,13,13

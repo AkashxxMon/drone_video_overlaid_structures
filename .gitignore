@@ -3,11 +3,18 @@ model_cache/
 
 # Generated calibration artifacts: ortho mosaics, keyframe images, reports, sample/test videos
 testing/
+roma_dashboard/runs/
+roma_dashboard/rendered/
 
 # Python
 __pycache__/
 *.pyc
 *.pyo
+
+# Ad hoc run/debug logs
+*.log
+out.log
+err.log
 
 # OS
 Thumbs.db

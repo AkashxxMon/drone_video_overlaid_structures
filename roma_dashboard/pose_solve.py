@@ -29,11 +29,14 @@ camera_basis's own construction, and diffing against the claimed pose's
 
 import argparse
 import math
+import sys
+from pathlib import Path
 
 import cv2
 import numpy as np
 
-import render_core as rc
+sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))
+import render_core as rc  # noqa: E402
 
 
 def _ang_diff_deg(a, b):

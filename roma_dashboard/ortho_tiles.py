@@ -1,6 +1,6 @@
 """
 Google satellite XYZ tile fetch/cache/stitch, used as the nadir-imagery source
-for synth_render.py's reverse-projection prototype (see auto_calibrate_test.py).
+for synth_render.py's reverse-projection (see roma_dashboard/calibration.py).
 
 Prototype-quality ortho source only -- not survey-grade truth, and scraping the
 raw XYZ endpoint server-side (rather than through the Maps JS SDK, as
@@ -248,7 +248,7 @@ def write_geotiff(mosaic, out_path):
 
 if __name__ == "__main__":
     import sys
-    sys.path.insert(0, str(Path(__file__).parent))
+    sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))
     import render_core as rc
 
     srt_path = r"D:\video_generation\DJI_20260524160734_0001.srt"

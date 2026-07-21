@@ -9,9 +9,11 @@ manually; it's kept around as a quick single-video runner.
 Run:  py make_intro_video.py
 """
 
+import sys
 from pathlib import Path
 
-import render_core as rc
+sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))
+import render_core as rc  # noqa: E402
 
 VIDEO_PATH = Path(r"\\145.145.53.17\Survey_data\DFCC_Flying_Videos\Outputs\DANKUNI TO ANDAL(CH 0 TO 200)\Videos\DJI_20260709104302_0002_V.MP4")
 SRT_PATH = Path(r"\\145.145.53.17\Survey_data\DFCC_Flying_Videos\Outputs\10-07-2026\DANKUNI TO ANDAL(CH 0 TO 200)\RAW\DJI_20260709104302_0002_V.SRT")

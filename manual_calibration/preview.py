@@ -9,11 +9,14 @@ the real render, not something that should fire on every keystroke/scrub).
 """
 
 import math
+import sys
+from pathlib import Path
 
 import cv2
 import numpy as np
 
-import render_core as rc
+sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))
+import render_core as rc  # noqa: E402
 
 _geo = None  # lazy-loaded: lines/labels/segment-index, built once per process
 

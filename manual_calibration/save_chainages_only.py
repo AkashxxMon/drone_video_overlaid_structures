@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Calculate and save chainage values for all videos without re-rendering."""
 
+import sys
 from pathlib import Path
-import csv_rows
-import render_core
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))
+import csv_rows  # noqa: E402
+import render_core  # noqa: E402
 
 def main():
     rows = csv_rows.load_rows()

@@ -803,6 +803,7 @@ def render_position_only(video_path, srt_records, output_path, output_height=OUT
 # --------------------------------------------------------------------------
 
 def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0),
+                  correction_by_frame=None,
                   output_height=OUTPUT_HEIGHT, use_dem=USE_DEM, max_duration_s=None, log=print):
     """Renders the complete overlay video with the given constant 6-DOF pose
     correction applied to every frame, and the same intro title card (see
@@ -810,6 +811,12 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
     video this is called on. Mirrors overlay_chainage_on_video_copy.py's
     main() render loop exactly, minus the CLI-only tuning knobs this dashboard
     never exposed (frame stride, start/duration clipping, srt-offset-frames).
+
+    correction_by_frame: optional callable(srt_frame_num) -> (dyaw,dpitch,droll,de,dn,du),
+    applied per-record INSTEAD of the constant `correction` tuple when given --
+    e.g. a linear interpolation between several keyframes' own solved
+    corrections, for a smoothly-varying pose fix across the video rather than
+    one bulk shift. `correction` is ignored entirely when this is set.
 
     max_duration_s: if set, only renders the first N seconds (for testing)."""
     log(f"Parsing SRT: {srt_path}")
@@ -832,13 +839,22 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
         srt_records = smooth_srt_records(srt_records, SMOOTH_WINDOW)
         log(f"  telemetry smoothed over {SMOOTH_WINDOW}-frame window")
 
-    dyaw, dpitch, droll, de, dn, du = correction
-    if dpitch or dyaw or droll or de or dn or du:
-        for r in srt_records.values():
+    if correction_by_frame is not None:
+        log("  applying per-frame interpolated correction")
+        for frame_num, r in srt_records.items():
+            dyaw, dpitch, droll, de, dn, du = correction_by_frame(frame_num)
             r['pitch'] += dpitch; r['yaw'] += dyaw; r['roll'] += droll
             r['lat'] += dn / 111320.0
             r['lon'] += de / (111320.0 * math.cos(math.radians(r['lat'])))
             r['abs_alt'] += du; r['rel_alt'] += du
+    else:
+        dyaw, dpitch, droll, de, dn, du = correction
+        if dpitch or dyaw or droll or de or dn or du:
+            for r in srt_records.values():
+                r['pitch'] += dpitch; r['yaw'] += dyaw; r['roll'] += droll
+                r['lat'] += dn / 111320.0
+                r['lon'] += de / (111320.0 * math.cos(math.radians(r['lat'])))
+                r['abs_alt'] += du; r['rel_alt'] += du
 
     log("Loading overlay geometry...")
     lines, labels, line_colors = load_geometry_sources()

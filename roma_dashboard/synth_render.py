@@ -5,7 +5,7 @@ should look roughly like what the real camera saw from that pose, by casting a
 ray per pixel from the camera through the terrain and sampling ortho color at
 the ground intersection. Every synthetic pixel also carries the (lat,lon,elev)
 of its ground point, which is what turns a later feature-match into a 2D-3D
-correspondence for cv2.solvePnPRansac (see pose_solve.py / auto_calibrate_test.py).
+correspondence for cv2.solvePnPRansac (see pose_solve.py / roma_dashboard/calibration.py).
 
 Reuses render_core.py's camera model directly (camera_basis / make_camera /
 enu_offset / fetch_dem_elevations / NEAR_PLANE_M / SENSOR_WIDTH_MM) -- this
@@ -22,13 +22,15 @@ module tries to solve.
 
 import json
 import math
+import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
-import render_core as rc
+sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))
+import render_core as rc  # noqa: E402
 
 WORK_LONG_SIDE = 1280       # shared working resolution (long side) for synth render,
                             # resized real frame, and the PnP intrinsics -- keeps

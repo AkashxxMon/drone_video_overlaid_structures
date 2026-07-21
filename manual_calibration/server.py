@@ -29,11 +29,13 @@ from pathlib import Path
 import cv2
 from flask import Flask, jsonify, request, send_from_directory, Response
 
-import csv_rows
-import preview
-import render_core as rc
-
 APP_DIR = Path(__file__).parent
+sys.path.insert(0, str(APP_DIR))
+sys.path.insert(0, str(APP_DIR.parent / "shared"))
+
+import csv_rows  # noqa: E402
+import preview  # noqa: E402
+import render_core as rc  # noqa: E402
 
 app = Flask(__name__, static_folder=str(APP_DIR / "static"), static_url_path="")
 

@@ -9,8 +9,9 @@ import argparse
 import sys
 from pathlib import Path
 
-import csv_rows
-import render_core
+sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))
+import csv_rows  # noqa: E402
+import render_core  # noqa: E402
 
 
 def main(max_duration_s=None, output_dir=None):
