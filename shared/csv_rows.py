@@ -14,6 +14,35 @@ CSV_PATH = Path(__file__).parent / "Dankuni_Andal_video_filelist.csv"
 OFFSET_COLUMNS = render_core.CORRECTION_KEYS
 FIELDNAMES = ["Name", "FullName", "SRT_paths", *OFFSET_COLUMNS, "path_flipped", "starting_chainage", "ending_chainage", "render_status"]
 
+# The CSV stores Windows UNC paths (this project's data originates on Windows
+# machines); on Linux the same share is reached through a local CIFS mount.
+# Map known UNC server+share prefixes to their local mount point so every
+# Path(...).exists() check downstream keeps working unmodified.
+UNC_TO_LOCAL_MOUNTS = {
+    r"\\145.145.53.17\Survey_data": "/home/geoint/network_storage",
+}
+
+
+def resolve_unc_path(raw):
+    """Translate a Windows UNC path to its local mount equivalent, if known."""
+    if not raw:
+        return raw
+    for unc_prefix, local_prefix in UNC_TO_LOCAL_MOUNTS.items():
+        if raw.startswith(unc_prefix):
+            return local_prefix + raw[len(unc_prefix):].replace("\\", "/")
+    return raw
+
+
+def unresolve_unc_path(local):
+    """Inverse of resolve_unc_path -- so a load -> mutate -> save round trip
+    always writes UNC paths back to the CSV, never the local mount path."""
+    if not local:
+        return local
+    for unc_prefix, local_prefix in UNC_TO_LOCAL_MOUNTS.items():
+        if local.startswith(local_prefix):
+            return unc_prefix + local[len(local_prefix):].replace("/", "\\")
+    return local
+
 
 def load_rows(csv_path=CSV_PATH):
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
@@ -21,6 +50,8 @@ def load_rows(csv_path=CSV_PATH):
     for r in rows:
         for k in OFFSET_COLUMNS:
             r.setdefault(k, "")
+        r["FullName"] = resolve_unc_path(r.get("FullName", ""))
+        r["SRT_paths"] = resolve_unc_path(r.get("SRT_paths", ""))
     return rows
 
 
@@ -29,7 +60,10 @@ def save_rows(rows, csv_path=CSV_PATH):
         w = csv.DictWriter(f, fieldnames=FIELDNAMES)
         w.writeheader()
         for r in rows:
-            w.writerow({k: r.get(k, "") for k in FIELDNAMES})
+            out = {k: r.get(k, "") for k in FIELDNAMES}
+            out["FullName"] = unresolve_unc_path(out["FullName"])
+            out["SRT_paths"] = unresolve_unc_path(out["SRT_paths"])
+            w.writerow(out)
 
 
 def resolve_srt(row):

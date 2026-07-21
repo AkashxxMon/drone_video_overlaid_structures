@@ -92,6 +92,62 @@ def save_result_row(name, correction, active_labels, meta):
         w.writerows(rows)
 
 
+def calibrate_video(video_path, srt_path, row_idx, n_keyframes, tie_points,
+                     exclude_str, sane_angle_deg, sane_pos_m, log):
+    """The reusable core: calibrate one video, gate, median-aggregate. Used by
+    both this script's CLI and batch_roma_calibration.py. Returns
+    (correction_dict, active_labels, meta_dict); raises RuntimeError/ValueError
+    on failure (caller decides whether that should abort a whole batch)."""
+    excluded = parse_exclude(exclude_str)
+    active = [k for k in CORRECTION_LABELS if k not in excluded]
+    if not active:
+        raise ValueError("all 6 parameters excluded -- nothing to calibrate")
+
+    log(f"Active params: {active}  |  Excluded (forced to 0, not gated): {sorted(excluded) or 'none'}")
+    log(f"{n_keyframes} keyframes (from frame {cal.START_FRAME} to end), "
+        f"{tie_points} tie-points/keyframe")
+
+    state = {'status': 'idle', 'total_keyframes': 0, 'current': 0, 'keyframes': [], 'error': None}
+    state_lock = threading.Lock()
+    stop_event = threading.Event()
+    cal.run_calibration(video_path, srt_path, row_idx, n_keyframes, tie_points,
+                        state, state_lock, stop_event, log)
+    if state['status'] != 'done':
+        raise RuntimeError(f"calibration did not complete: {state.get('error')}")
+
+    ok = [r for r in state['keyframes'] if r.get('status') == 'ok']
+
+    def is_sane(rec):
+        for k in ANGLE_LABELS:
+            if k in active and abs(rec[k]) >= sane_angle_deg:
+                return False
+        for k in POS_LABELS:
+            if k in active and abs(rec[k]) >= sane_pos_m:
+                return False
+        return True
+
+    sane = [r for r in ok if is_sane(r)]
+    log(f"\n{len(ok)}/{len(state['keyframes'])} keyframes solved OK; {len(sane)}/{len(ok)} passed "
+        f"the sanity gate (checked only: {active}).")
+    if not sane:
+        raise RuntimeError("no sane keyframes -- cannot derive a correction, inspect the log above")
+
+    for r in sorted(sane, key=lambda r: r['frame']):
+        vals = " ".join(f"{k}={r[k]:+.3f}" for k in active)
+        log(f"  frame {r['frame']:6d} (t={r['t_s']:6.1f}s): {vals}  "
+            f"(inliers={r['n_inliers']}, rms={r['rms_px']:.2f})")
+
+    correction = {k: (statistics.median([r[k] for r in sane]) if k in active else 0.0)
+                  for k in CORRECTION_LABELS}
+    log("\nMedian correction across sane keyframes: " +
+        " ".join(f"{k}={correction[k]:+.3f}" for k in CORRECTION_LABELS))
+
+    meta = {"n_keyframes": n_keyframes, "tie_points": tie_points,
+            "sane_angle_deg": sane_angle_deg, "sane_pos_m": sane_pos_m,
+            "n_ok": len(ok), "n_sane": len(sane)}
+    return correction, active, meta
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--name', required=True)
@@ -104,11 +160,6 @@ def main():
     parser.add_argument('--skip-render', action='store_true', help='calibrate + save only, no final render')
     args = parser.parse_args()
 
-    excluded = parse_exclude(args.exclude)
-    active = [k for k in CORRECTION_LABELS if k not in excluded]
-    if not active:
-        raise SystemExit("all 6 parameters excluded -- nothing to calibrate")
-
     row_idx, row = find_row(args.name)
     video_path = Path(row['FullName'])
     srt_path = csv_rows.resolve_srt(row)
@@ -119,50 +170,15 @@ def main():
         print(msg, flush=True)
 
     log(f"Video: {video_path}\nSRT: {srt_path}")
-    log(f"Active params: {active}  |  Excluded (forced to 0, not gated): {sorted(excluded) or 'none'}")
-    log(f"{args.n_keyframes} keyframes (from frame {cal.START_FRAME} to end), "
-        f"{args.tie_points} tie-points/keyframe")
 
-    state = {'status': 'idle', 'total_keyframes': 0, 'current': 0, 'keyframes': [], 'error': None}
-    state_lock = threading.Lock()
-    stop_event = threading.Event()
-    cal.run_calibration(video_path, srt_path, row_idx, args.n_keyframes, args.tie_points,
-                         state, state_lock, stop_event, log)
-    if state['status'] != 'done':
-        raise SystemExit(f"calibration did not complete: {state.get('error')}")
+    try:
+        correction, active, meta = calibrate_video(
+            video_path, srt_path, row_idx, args.n_keyframes, args.tie_points,
+            args.exclude, args.sane_angle_deg, args.sane_pos_m, log)
+    except (RuntimeError, ValueError) as e:
+        raise SystemExit(str(e))
 
-    ok = [r for r in state['keyframes'] if r.get('status') == 'ok']
-
-    def is_sane(rec):
-        for k in ANGLE_LABELS:
-            if k in active and abs(rec[k]) >= args.sane_angle_deg:
-                return False
-        for k in POS_LABELS:
-            if k in active and abs(rec[k]) >= args.sane_pos_m:
-                return False
-        return True
-
-    sane = [r for r in ok if is_sane(r)]
-    log(f"\n{len(ok)}/{len(state['keyframes'])} keyframes solved OK; {len(sane)}/{len(ok)} passed "
-        f"the sanity gate (checked only: {active}).")
-    if not sane:
-        raise SystemExit("no sane keyframes -- cannot derive a correction, inspect the log above")
-
-    for r in sorted(sane, key=lambda r: r['frame']):
-        vals = " ".join(f"{k}={r[k]:+.3f}" for k in active)
-        log(f"  frame {r['frame']:6d} (t={r['t_s']:6.1f}s): {vals}  "
-            f"(inliers={r['n_inliers']}, rms={r['rms_px']:.2f})")
-
-    correction = {k: (statistics.median([r[k] for r in sane]) if k in active else 0.0)
-                  for k in CORRECTION_LABELS}
-    log("\nMedian correction across sane keyframes: " +
-        " ".join(f"{k}={correction[k]:+.3f}" for k in CORRECTION_LABELS))
-
-    save_result_row(args.name, correction, active, {
-        "n_keyframes": args.n_keyframes, "tie_points": args.tie_points,
-        "sane_angle_deg": args.sane_angle_deg, "sane_pos_m": args.sane_pos_m,
-        "n_ok": len(ok), "n_sane": len(sane),
-    })
+    save_result_row(args.name, correction, active, meta)
     log(f"Saved result to {RESULTS_CSV}")
 
     if args.skip_render:

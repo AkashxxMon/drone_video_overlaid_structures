@@ -111,7 +111,7 @@ DFCCIL_LOGO_PATH = str(ASSETS_DIR / "DFCCIL_logo.png")
 INTRO_SECONDS = 4.0
 INTRO_TITLE_LINES = ["DFC East West Corridor", "Andal Dankuni Section", "Alignment Video Walkthrough"]
 INTRO_DATE_TEXT = "July 2026"
-INTRO_FONT_DIR = Path(r"C:\Windows\Fonts")
+INTRO_FONT_DIR = Path("/usr/share/fonts/truetype/liberation")
 
 # --------------------------------------------------------------------------
 # GPU-accelerated video writing
@@ -717,8 +717,8 @@ def build_intro_overlay(width, height, chainage_text, date_text=INTRO_DATE_TEXT)
         w = bbox[2] - bbox[0]
         _outlined_text(draw, ((width - w) / 2, y), text, font)
 
-    title_font = _intro_font("segoeuib.ttf", round(height * 0.048))
-    chainage_font = _intro_font("segoeui.ttf", round(height * 0.026))
+    title_font = _intro_font("LiberationSans-Bold.ttf", round(height * 0.048))
+    chainage_font = _intro_font("LiberationSans-Regular.ttf", round(height * 0.026))
 
     line_gap = round(height * 0.065)
     y0 = round(height * 0.33)

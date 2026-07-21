@@ -42,6 +42,13 @@ RUNS_DIR = APP_DIR / "runs"
 START_FRAME = 500
 CORRECTION_LABELS = ('dyaw', 'dpitch', 'droll', 'de', 'dn', 'du')
 
+# Auto-detected once at import time: RoMa (the GPU-accelerable part -- model
+# inference + tie-point matching) uses CUDA if available, else falls back to
+# CPU. Rendering (render_core.render_video, plain OpenCV) never touches this
+# -- it's always CPU regardless, which is what lets it run concurrently with
+# RoMa calibration for the next video in batch_roma_calibration.py.
+DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
+
 
 def keyframe_indices(total_frames, n_keyframes, start_frame=START_FRAME):
     """n_keyframes (>=3) points evenly spaced across [start_frame, last
@@ -87,7 +94,10 @@ class RomaTopKMatcher:
                 torch.hub._validate_not_a_forked_repo = lambda *a, **k: True
                 hub._check_repo_is_trusted = lambda *a, **k: True
                 from romatch import roma_outdoor
-                cls._instance = cls(roma_outdoor(device=device), device)
+                # use_custom_corr=True needs the compiled `local_corr` CUDA
+                # extension, which isn't built/installed in this env; the
+                # pure-PyTorch fallback works fine, just somewhat slower.
+                cls._instance = cls(roma_outdoor(device=device, use_custom_corr=False), device)
             return cls._instance
 
     def __init__(self, model, device):
@@ -211,7 +221,8 @@ def run_calibration(video_path, srt_path, row_idx, n_keyframes, tie_points, stat
         log(f"{len(indices)} keyframes distributed across frames [{indices[0]}, {indices[-1]}] "
             f"(of {total_frames} total, start floor={START_FRAME})")
 
-        matcher = RomaTopKMatcher.get()
+        log(f"RoMa device: {DEVICE}" + (" (no GPU detected, using CPU)" if DEVICE == 'cpu' else ""))
+        matcher = RomaTopKMatcher.get(device=DEVICE)
 
         with state_lock:
             state['status'] = 'running'

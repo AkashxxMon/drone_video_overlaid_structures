@@ -19,3 +19,6 @@ err.log
 # OS
 Thumbs.db
 .DS_Store
+
+# Claude Code local session config
+.claude/
