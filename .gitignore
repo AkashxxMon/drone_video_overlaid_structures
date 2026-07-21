@@ -1,0 +1,14 @@
+# Downloaded model weights (RoMa/DINOv2) -- large binaries, not source
+model_cache/
+
+# Generated calibration artifacts: ortho mosaics, keyframe images, reports, sample/test videos
+testing/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# OS
+Thumbs.db
+.DS_Store

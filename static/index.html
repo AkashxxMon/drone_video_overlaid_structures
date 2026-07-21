@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Video Calibration Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Video Calibration <span id="videoName"></span></div>
+  <div class="frame-nav">
+    <button id="btnPrev" title="previous frame">&#9664;</button>
+    <input id="frameInput" type="number" min="0" value="0">
+    <button id="btnGo">Go</button>
+    <button id="btnNext" title="next frame">&#9654;</button>
+    <span id="frameLabel" class="muted"></span>
+    <button id="btnResetView" title="reset zoom">&#8634; fit</button>
+  </div>
+  <div class="actions">
+    <button id="btnSave" class="primary">Save &amp; next</button>
+    <button id="btnGenerateFrame">Generate frame</button>
+    <button id="btnGenerate" class="generate" style="display:none" title="enabled once every row has saved offsets">Generate all videos</button>
+  </div>
+</header>
+
+<div class="offset-bar">
+  <span class="offset-bar-label">Manual offsets (live preview):</span>
+  <label>yaw&deg; <input id="offYaw" type="number" step="0.1" value="0"></label>
+  <label>pitch&deg; <input id="offPitch" type="number" step="0.1" value="0"></label>
+  <label>roll&deg; <input id="offRoll" type="number" step="0.1" value="0"></label>
+  <label>east (m) <input id="offEast" type="number" step="0.5" value="0"></label>
+  <label>north (m) <input id="offNorth" type="number" step="0.5" value="0"></label>
+  <label>up (m) <input id="offUp" type="number" step="0.5" value="0"></label>
+  <button id="btnResetOffsets" title="reset all offsets to 0">Reset</button>
+</div>
+
+<div class="slider-row">
+  <input id="frameSlider" type="range" min="0" max="0" value="0" step="1">
+  <span id="loadStatus" class="muted"></span>
+</div>
+
+<main>
+  <section id="videoPane">
+    <canvas id="frameCanvas"></canvas>
+    <div id="videoHint" class="pane-hint">live overlay preview &mdash; wheel = zoom, drag = pan</div>
+  </section>
+  <section id="mapPane">
+    <div id="map"></div>
+    <div class="pane-hint">reference map &mdash; synced to the drone's position for the current frame</div>
+  </section>
+</main>
+
+<footer>
+  <div id="rowListWrap">
+    <h3>Video list (CSV)</h3>
+    <table id="rowsTable">
+      <thead>
+        <tr><th>#</th><th>Name</th><th>Video</th><th>SRT</th><th>Offsets</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div id="resultWrap">
+    <h3>Generation</h3>
+    <pre id="genLog" class="muted">idle</pre>
+  </div>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
