@@ -15,6 +15,8 @@ import argparse
 import sys
 from pathlib import Path
 
+import cv2
+
 APP_DIR = Path(__file__).parent
 sys.path.insert(0, str(APP_DIR.parent / "shared"))
 import render_core as rc  # noqa: E402
@@ -29,13 +31,24 @@ def main():
                          metavar=('dyaw', 'dpitch', 'droll', 'de', 'dn', 'du'))
     parser.add_argument('--use-dem', action='store_true')
     parser.add_argument('--max-duration-s', type=float, default=None)
+    parser.add_argument('--chainage-text', default='',
+                         help='e.g. "15+200 to 17+200", shown on the intro card')
+    parser.add_argument('--cv-threads', type=int, default=None,
+                         help='cap OpenCV/TBB internal threads for this process -- when '
+                              'batch_roma_calibration.py runs many render_one.py subprocesses '
+                              'concurrently, each defaulting to ALL cores would thrash instead '
+                              'of dividing them up cleanly.')
     args = parser.parse_args()
+
+    if args.cv_threads:
+        cv2.setNumThreads(args.cv_threads)
 
     def log(msg):
         print(msg, flush=True)
 
     rc.render_video(args.video, args.srt, args.output, correction=tuple(args.correction),
-                     use_dem=args.use_dem, max_duration_s=args.max_duration_s, log=log)
+                     use_dem=args.use_dem, max_duration_s=args.max_duration_s,
+                     chainage_text=args.chainage_text, log=log)
     log(f"Done -> {args.output}")
 
 

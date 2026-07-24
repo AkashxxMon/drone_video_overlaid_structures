@@ -16,14 +16,18 @@ General, reusable CLI pipeline consolidating everything built this session:
   5. Render the video with that single constant correction via
      render_core.render_video() -- the real production GeoJSON overlay.
 
-Usage:
-  python render_averaged_calibration.py --name DJI_20260709103913_0001_V.MP4
-  python render_averaged_calibration.py --name <video>.MP4 --exclude roll,east,north \\
+Usage (--name is the `stem` column in final_list_draft.csv, e.g.
+"DJI_20260602155646_0001" -- NOT the video filename; final_list_draft.csv's
+stem does not include the file extension or, in some rows, the trailing
+"_V" the actual .MP4/.SRT filenames have):
+  python render_averaged_calibration.py --name DJI_20260602155646_0001
+  python render_averaged_calibration.py --name <stem> --exclude roll,east,north \\
       --n-keyframes 13 --tie-points 2000 --sane-angle-deg 20 --sane-pos-m 100
 """
 
 import argparse
 import csv
+import shutil
 import statistics
 import sys
 import threading
@@ -36,7 +40,7 @@ sys.path.insert(0, str(BASE_DIR))
 sys.path.insert(0, str(PROJECT_ROOT / "shared"))
 
 import calibration as cal  # noqa: E402
-import csv_rows  # noqa: E402
+import roma_csv_rows as csv_rows  # noqa: E402
 import render_core as rc  # noqa: E402
 
 CORRECTION_LABELS = ('dyaw', 'dpitch', 'droll', 'de', 'dn', 'du')
@@ -47,7 +51,8 @@ LABEL_ALIASES = {'yaw': 'dyaw', 'pitch': 'dpitch', 'roll': 'droll',
 
 RESULTS_CSV = BASE_DIR / "roma_calibration_results.csv"
 RESULTS_FIELDS = ["Name", "timestamp", *CORRECTION_LABELS, "params_active",
-                  "n_keyframes", "tie_points", "sane_angle_deg", "sane_pos_m", "n_ok", "n_sane"]
+                  "n_keyframes", "tie_points", "sane_angle_deg", "sane_pos_m", "n_ok", "n_sane",
+                  "calibrated"]
 
 
 def find_row(name):
@@ -56,6 +61,24 @@ def find_row(name):
         if r['Name'] == name:
             return i, r
     raise SystemExit(f"{name!r} not found in {csv_rows.CSV_PATH}")
+
+
+def output_stem_for(row):
+    """"Start_Chg"_"End_Chg"_"Town" (formatted railway chainage notation,
+    e.g. "15+200_17+200_Palghar-Surat"), omitting any of the three that are
+    blank in the CSV -- collapses to just the video's own stem if all three
+    are blank (rather than an empty/all-underscore name)."""
+    parts = []
+    start_raw, end_raw = row.get('starting_chainage'), row.get('ending_chainage')
+    if start_raw and end_raw:
+        try:
+            parts.append(f"{rc.format_chainage(float(start_raw))}_{rc.format_chainage(float(end_raw))}")
+        except ValueError:
+            pass
+    town = (row.get('Town') or '').strip()
+    if town:
+        parts.append(town)
+    return "_".join(parts) if parts else Path(row['Name']).stem
 
 
 def parse_exclude(exclude_str):
@@ -75,13 +98,21 @@ def parse_exclude(exclude_str):
 
 
 def save_result_row(name, correction, active_labels, meta):
+    """Writes/replaces this video's row in roma_calibration_results.csv,
+    always with calibrated="calibrated" -- this row is only ever written
+    here, in one shot, after calibrate_video() has already fully returned
+    (success OR the no-sane-keyframes all-zero fallback), so there is no
+    partial/in-progress state to represent; "row exists" and "calibrated
+    column says calibrated" are equivalent by construction. The explicit
+    column exists so callers (row_calibrated) don't need to special-case
+    reading the CSV to infer this."""
     rows = []
     if RESULTS_CSV.exists():
         with open(RESULTS_CSV, encoding='utf-8-sig', newline='') as f:
             rows = list(csv.DictReader(f))
     rows = [r for r in rows if r.get('Name') != name]  # replace any prior entry for this video
     row = {"Name": name, "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-           "params_active": ",".join(active_labels), **meta}
+           "params_active": ",".join(active_labels), "calibrated": "calibrated", **meta}
     for k in CORRECTION_LABELS:
         row[k] = correction[k]
     rows.append(row)
@@ -92,12 +123,35 @@ def save_result_row(name, correction, active_labels, meta):
         w.writerows(rows)
 
 
+def load_results():
+    """{Name -> result row dict}, or {} if roma_calibration_results.csv
+    doesn't exist yet."""
+    if not RESULTS_CSV.exists():
+        return {}
+    with open(RESULTS_CSV, encoding='utf-8-sig', newline='') as f:
+        return {r['Name']: r for r in csv.DictReader(f) if r.get('Name')}
+
+
+def row_calibrated(name, results=None):
+    """True if `name` has a calibrated="calibrated" row in
+    roma_calibration_results.csv. Pass `results` (load_results()'s return)
+    to check many names without re-reading the file each time."""
+    if results is None:
+        results = load_results()
+    r = results.get(name)
+    return bool(r) and (r.get('calibrated') or '').strip().lower() == 'calibrated'
+
+
 def calibrate_video(video_path, srt_path, row_idx, n_keyframes, tie_points,
                      exclude_str, sane_angle_deg, sane_pos_m, log):
     """The reusable core: calibrate one video, gate, median-aggregate. Used by
     both this script's CLI and batch_roma_calibration.py. Returns
-    (correction_dict, active_labels, meta_dict); raises RuntimeError/ValueError
-    on failure (caller decides whether that should abort a whole batch)."""
+    (correction_dict, active_labels, meta_dict). Raises ValueError if every
+    correction parameter was excluded, or RuntimeError if calibration itself
+    couldn't complete (bad video/SRT, etc) -- caller decides whether that
+    should abort a whole batch. Does NOT raise when every keyframe fails the
+    sanity gate: that case returns an all-zero correction (meta['n_sane']
+    will be 0) so the video still renders, just without a RoMa pose fix."""
     excluded = parse_exclude(exclude_str)
     active = [k for k in CORRECTION_LABELS if k not in excluded]
     if not active:
@@ -115,6 +169,17 @@ def calibrate_video(video_path, srt_path, row_idx, n_keyframes, tie_points,
     if state['status'] != 'done':
         raise RuntimeError(f"calibration did not complete: {state.get('error')}")
 
+    # Per-keyframe debug images (real/synth/matches.jpg) have already served
+    # their purpose -- everything useful from them is logged above/below.
+    # They're only needed live for server.py's manual per-row dashboard,
+    # which this automated CLI/batch pipeline doesn't touch, so clean up
+    # immediately rather than letting runs/<row_idx>/ accumulate across
+    # every video ever calibrated (910MB+ from just the videos in this
+    # project so far).
+    run_dir = cal.RUNS_DIR / str(row_idx)
+    if run_dir.exists():
+        shutil.rmtree(run_dir, ignore_errors=True)
+
     ok = [r for r in state['keyframes'] if r.get('status') == 'ok']
 
     def is_sane(rec):
@@ -129,8 +194,18 @@ def calibrate_video(video_path, srt_path, row_idx, n_keyframes, tie_points,
     sane = [r for r in ok if is_sane(r)]
     log(f"\n{len(ok)}/{len(state['keyframes'])} keyframes solved OK; {len(sane)}/{len(ok)} passed "
         f"the sanity gate (checked only: {active}).")
+
     if not sane:
-        raise RuntimeError("no sane keyframes -- cannot derive a correction, inspect the log above")
+        # No keyframe survived gating -- rather than abort the video
+        # entirely, fall back to a zero (no-calibration) correction so it
+        # still renders, just without a RoMa-derived pose fix. n_sane=0 in
+        # the saved CSV row is the permanent record that this happened.
+        log("  No sane keyframes -- rendering WITHOUT RoMa calibration (all-zero correction).")
+        correction = {k: 0.0 for k in CORRECTION_LABELS}
+        meta = {"n_keyframes": n_keyframes, "tie_points": tie_points,
+                "sane_angle_deg": sane_angle_deg, "sane_pos_m": sane_pos_m,
+                "n_ok": len(ok), "n_sane": 0}
+        return correction, active, meta
 
     for r in sorted(sane, key=lambda r: r['frame']):
         vals = " ".join(f"{k}={r[k]:+.3f}" for k in active)
@@ -150,13 +225,14 @@ def calibrate_video(video_path, srt_path, row_idx, n_keyframes, tie_points,
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--name', required=True)
-    parser.add_argument('--n-keyframes', type=int, default=13)
+    parser.add_argument('--name', required=True,
+                         help='the `stem` column value in final_list_draft.csv, not the video filename')
+    parser.add_argument('--n-keyframes', type=int, default=15)
     parser.add_argument('--tie-points', type=int, default=2000)
     parser.add_argument('--exclude', default='',
                          help='comma-separated params to exclude entirely, e.g. "roll,east,north"')
-    parser.add_argument('--sane-angle-deg', type=float, default=20.0)
-    parser.add_argument('--sane-pos-m', type=float, default=100.0)
+    parser.add_argument('--sane-angle-deg', type=float, default=10.0)
+    parser.add_argument('--sane-pos-m', type=float, default=20.0)
     parser.add_argument('--skip-render', action='store_true', help='calibrate + save only, no final render')
     args = parser.parse_args()
 
@@ -186,10 +262,12 @@ def main():
         return
 
     correction_tuple = tuple(correction[k] for k in CORRECTION_LABELS)
-    stem = Path(args.name).stem
-    output_path = BASE_DIR / "rendered" / f"{stem}_roma_averaged.mp4"
+    chainage_text = rc.chainage_text_from(row.get('starting_chainage'), row.get('ending_chainage'))
+    output_path = BASE_DIR / "rendered" / f"{output_stem_for(row)}.mp4"
     log(f"\nRendering with constant (median) correction -> {output_path}")
-    rc.render_video(str(video_path), str(srt_path), str(output_path), correction=correction_tuple, log=log)
+    rc.render_video(str(video_path), str(srt_path), str(output_path), correction=correction_tuple,
+                    chainage_text=chainage_text, log=log)
+    csv_rows.mark_rendered(row['Name'])
     log("Done.")
 
 

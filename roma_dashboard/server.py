@@ -27,7 +27,7 @@ sys.path.insert(0, str(APP_DIR))
 sys.path.insert(0, str(PARENT_DIR / "shared"))
 
 import calibration as cal  # noqa: E402
-import csv_rows  # noqa: E402
+import roma_csv_rows as csv_rows  # noqa: E402
 import render_core as rc  # noqa: E402
 
 app = Flask(__name__, static_folder=str(APP_DIR / "static"), static_url_path="")
