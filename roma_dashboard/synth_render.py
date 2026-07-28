@@ -39,6 +39,16 @@ DEM_GRID_SPACING_M = 30.0   # matches SRTM's native posting; finer would be fake
 DEM_MARGIN_M = 200.0        # padding around the flat-plane footprint so ray-march
                             # refinement iterations don't walk outside the DEM grid
 N_RAY_ITERS = 3
+FAR_PLANE_M = 5000.0        # reject rays whose flat-plane ground intersection is farther
+                            # than this -- these drones fly at most a few hundred meters
+                            # up, so a "ground hit" many km away only happens when a
+                            # near-horizon pixel's dir_up is close enough to zero that
+                            # t = flat_target_up / dir_up blows up numerically (seen on a
+                            # gimbal-tilt-up frame near end-of-flight: one such pixel
+                            # stretched the footprint bbox to continental scale, which
+                            # made _dem_interpolator try to build a multi-billion-point
+                            # DEM grid and hang -- not a slow computation, just an
+                            # effectively-unfinishable one)
 
 
 def working_resolution(native_w, native_h, long_side=WORK_LONG_SIDE):
@@ -137,7 +147,7 @@ def render_synthetic(drone, img_w, img_h, mosaic, datum_shift, takeoff_elev, log
     looking_down = dir_up < -1e-9
     with np.errstate(divide='ignore', invalid='ignore'):
         t = np.where(looking_down, flat_target_up / dir_up, -1.0)
-    valid = looking_down & (t > rc.NEAR_PLANE_M)
+    valid = looking_down & (t > rc.NEAR_PLANE_M) & (t < FAR_PLANE_M)
 
     east = t * dir_east
     north = t * dir_north
@@ -145,7 +155,8 @@ def render_synthetic(drone, img_w, img_h, mosaic, datum_shift, takeoff_elev, log
     # Flat-plane footprint bbox (+margin) drives how much DEM we need to fetch.
     lat_fp, lon_fp = _enu_to_latlon(drone['lat'], drone['lon'], east[valid], north[valid])
     if lat_fp.size == 0:
-        log("  WARNING: no pixel rays intersect the ground plane at all (camera pointed at/above horizon)")
+        log("  WARNING: no pixel rays intersect the ground plane within FAR_PLANE_M "
+            "(camera pointed at/above horizon)")
         h, w = img_h, img_w
         return (np.zeros((h, w, 3), np.uint8), np.zeros((h, w, 3), np.float64), np.zeros((h, w), bool))
 
@@ -162,7 +173,7 @@ def render_synthetic(drone, img_w, img_h, mosaic, datum_shift, takeoff_elev, log
         target_up = elev - drone['abs_alt']
         with np.errstate(divide='ignore', invalid='ignore'):
             t = np.where(looking_down, target_up / dir_up, -1.0)
-        valid = looking_down & (t > rc.NEAR_PLANE_M)
+        valid = looking_down & (t > rc.NEAR_PLANE_M) & (t < FAR_PLANE_M)
         east = t * dir_east
         north = t * dir_north
 

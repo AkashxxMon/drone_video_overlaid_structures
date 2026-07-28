@@ -41,6 +41,16 @@ import synth_render as sr  # noqa: E402
 RUNS_DIR = APP_DIR / "runs"
 START_FRAME = 500
 CORRECTION_LABELS = ('dyaw', 'dpitch', 'droll', 'de', 'dn', 'du')
+PITCH_CAP_DEG = 20.0  # reject keyframes whose SRT-claimed pitch falls inside
+                      # [-PITCH_CAP_DEG, +PITCH_CAP_DEG] -- pitch near 0 means
+                      # the gimbal is near-level/looking at the horizon rather
+                      # than steeply down (DJI convention: -90 = straight
+                      # down), which makes synth_render.py's ray-cast
+                      # degenerate for near-horizontal pixels (ground
+                      # intersection shoots out to a huge, sometimes
+                      # continental-scale distance) and can hang the DEM
+                      # fetch. Checked before any DEM fetch/ortho-mosaic work
+                      # for that keyframe, not just before rendering.
 
 # Auto-detected once at import time: RoMa (the GPU-accelerable part -- model
 # inference + tie-point matching) uses CUDA if available, else falls back to
@@ -238,8 +248,12 @@ def run_calibration(video_path, srt_path, row_idx, n_keyframes, tie_points, stat
                 cap.release()
                 return
             drone = rc.srt_lookup(smoothed, idx)
-            rec = process_keyframe(idx, idx / fps, drone, cap, mosaic, datum_shift, takeoff_elev,
-                                    matcher, tie_points, work_w, work_h, out_dir, log)
+            if abs(drone['pitch']) < PITCH_CAP_DEG:
+                rec = {'frame': idx, 't_s': round(idx / fps, 2), 'status': 'pitch_near_horizon',
+                       'pitch': round(drone['pitch'], 2)}
+            else:
+                rec = process_keyframe(idx, idx / fps, drone, cap, mosaic, datum_shift, takeoff_elev,
+                                        matcher, tie_points, work_w, work_h, out_dir, log)
             with state_lock:
                 state['keyframes'].append(rec)
                 state['current'] = n + 1

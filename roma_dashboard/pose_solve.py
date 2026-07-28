@@ -30,6 +30,7 @@ camera_basis's own construction, and diffing against the claimed pose's
 import argparse
 import math
 import sys
+import threading
 from pathlib import Path
 
 import cv2
@@ -37,6 +38,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))
 import render_core as rc  # noqa: E402
+
+PNP_RANSAC_TIMEOUT_S = 30.0
 
 
 def _ang_diff_deg(a, b):
@@ -96,10 +99,31 @@ def solve_pose_correction(drone, world_latlonelev, pixels_xy, img_w, img_h,
     K = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]], dtype=np.float64)
     dist = np.zeros(4)
 
-    ok, rvec, tvec, inliers = cv2.solvePnPRansac(
-        obj_pts, img_pts, K, dist,
-        reprojectionError=reproj_threshold_px, confidence=0.999, iterationsCount=5000,
-        flags=cv2.SOLVEPNP_ITERATIVE)
+    # Nearly-degenerate point geometry (e.g. a keyframe looking straight down
+    # a long, textureless rail corridor) can make solvePnPRansac's 5000
+    # allowed trials -- each an iterative LM refinement -- pathologically
+    # slow (minutes+) despite being technically bounded. Run it in a
+    # daemon thread with a wall-clock timeout so one bad keyframe can't
+    # stall an entire batch; solvePnPRansac releases the GIL during its C++
+    # work, so the timing thread and this call genuinely run concurrently.
+    # On timeout the worker thread is abandoned (daemon=True, no API to
+    # cancel a C++ call in progress) and this keyframe is treated the same
+    # as any other PnP failure -- caller already handles that (falls back to
+    # all-zero correction if every keyframe ends up this way).
+    pnp_result = {}
+
+    def _run_pnp():
+        pnp_result['value'] = cv2.solvePnPRansac(
+            obj_pts, img_pts, K, dist,
+            reprojectionError=reproj_threshold_px, confidence=0.999, iterationsCount=5000,
+            flags=cv2.SOLVEPNP_ITERATIVE)
+
+    worker = threading.Thread(target=_run_pnp, daemon=True)
+    worker.start()
+    worker.join(PNP_RANSAC_TIMEOUT_S)
+    if worker.is_alive() or 'value' not in pnp_result:
+        return None
+    ok, rvec, tvec, inliers = pnp_result['value']
     if not ok or inliers is None or len(inliers) < min_points:
         return None
     inliers = inliers.ravel()

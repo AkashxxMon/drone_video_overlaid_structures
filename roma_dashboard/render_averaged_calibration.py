@@ -200,7 +200,17 @@ def calibrate_video(video_path, srt_path, row_idx, n_keyframes, tie_points,
         # entirely, fall back to a zero (no-calibration) correction so it
         # still renders, just without a RoMa-derived pose fix. n_sane=0 in
         # the saved CSV row is the permanent record that this happened.
+        # Still log every OK keyframe's actual (rejected) values here --
+        # terminal-only, not saved anywhere -- so it's visible WHY/how badly
+        # they missed the gate instead of them just vanishing silently.
         log("  No sane keyframes -- rendering WITHOUT RoMa calibration (all-zero correction).")
+        if ok:
+            log(f"  ({len(ok)} keyframe(s) solved OK but failed the sanity gate "
+                f"[angle>={sane_angle_deg} or pos>={sane_pos_m}] -- raw values below:")
+            for r in sorted(ok, key=lambda r: r['frame']):
+                vals = " ".join(f"{k}={r[k]:+.3f}" for k in active)
+                log(f"    frame {r['frame']:6d} (t={r['t_s']:6.1f}s): {vals}  "
+                    f"(inliers={r['n_inliers']}, rms={r['rms_px']:.2f})")
         correction = {k: 0.0 for k in CORRECTION_LABELS}
         meta = {"n_keyframes": n_keyframes, "tie_points": tie_points,
                 "sane_angle_deg": sane_angle_deg, "sane_pos_m": sane_pos_m,

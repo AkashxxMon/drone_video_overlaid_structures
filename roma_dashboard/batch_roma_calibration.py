@@ -177,7 +177,7 @@ def main():
     parser.add_argument('--exclude', default='',
                          help='comma-separated params to exclude entirely, e.g. "roll,east,north"')
     parser.add_argument('--sane-angle-deg', type=float, default=10.0)
-    parser.add_argument('--sane-pos-m', type=float, default=20.0)
+    parser.add_argument('--sane-pos-m', type=float, default=30.0)
     parser.add_argument('--use-dem', action='store_true')
     parser.add_argument('--max-duration-s', type=float, default=None, help='cap render length (test mode)')
     parser.add_argument('--force', action='store_true', help='recalibrate/re-render even if already done')

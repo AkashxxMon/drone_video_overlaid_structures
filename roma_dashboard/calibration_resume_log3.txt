@@ -1,0 +1,484 @@
+RoMa calibration device: cuda
+949/949 rows in final_list_draft.csv have both a video and a resolvable SRT.
+
+[DJI_20260610161957_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611151514_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260612172517_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260530101837_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260606180409_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610082550_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610070904_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260609180027_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611072946_0004] already calibrated -- skipping (--force to redo)
+
+=== [9] Calibrating DJI_0208 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0208] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+[DJI_20260610115447_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610100237_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611180836_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611162724_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610153844_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260527162329_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260624161041_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611104749_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260613153430_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260609164036_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260530150153_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260606170729_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525122150_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260527091540_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260607162620_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260609084338_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260625093315_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260607084318_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260608162328_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611094442_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260609092456_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526132854_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260609173243_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260603091044_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260607092906_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260612112553_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260608142029_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611085527_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611113418_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260627153040_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260608120640_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260613085619_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526173422_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260607170848_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260607103606_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260615094340_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260602174333_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260614092341_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260614174855_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260622135403_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260625082011_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260612120654_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260612130209_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260614171049_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260626103634_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260627122030_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260622123050_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260614124139_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260625132102_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260604112643_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260608134001_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260609111541_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260609101206_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260618095214_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260530111947_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260608173413_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260529084828_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260613143243_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260614132908_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526123923_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260604091116_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260626150909_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260622114038_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260625111754_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260613104407_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260627112427_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260608105555_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260618135254_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260614110231_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611131240_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260603074608_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260618104048_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260612092700_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260614102150_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260527102739_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260612084822_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260604103328_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260617131217_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525125249_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260623120726_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260624173356_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260604082351_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260617104503_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260625144529_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260614115150_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260612103956_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260613095316_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260613130603_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260602160423_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260625085815_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260524110949_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260626135550_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260624165021_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260617122142_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260618112447_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260626094935_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260625135844_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260626122050_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260627090043_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260624151200_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260603095444_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260603110509_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260529093740_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260627103637_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260625101859_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260609160007_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611122758_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260530163247_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260618145945_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260626131045_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260603155224_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260530153851_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526164115_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525152234_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526160604_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260602165243_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260617140910_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260617145323_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525172810_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260527091634_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610131438_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525152653_0008] already calibrated -- skipping (--force to redo)
+
+[DJI_20260529164730_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610135957_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260615084446_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260620104625_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611112254_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260622131934_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260620143527_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260620130747_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260524154823_0001] already calibrated -- skipping (--force to redo)
+
+=== [141] Calibrating DJI_0007 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0007] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+=== [142] Calibrating DJI_0005 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0005] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+=== [143] Calibrating DJI_0186 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0186] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+[DJI_20260525155634_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610081656_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525113911_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611171416_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525151635_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526114353_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611081729_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610113243_0006] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611085221_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260601094347_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610095331_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525152124_0006] already calibrated -- skipping (--force to redo)
+
+[DJI_20260523091009_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260523094012_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260523110308_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260523102513_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260620171038_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610135055_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525151938_0005] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526153050_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260527113229_0003] already calibrated -- skipping (--force to redo)
+
+=== [165] Calibrating DJI_0206 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0206] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+[DJI_20260612090935_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610123304_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526165709_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526183402_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610070322_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260613095750_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610085808_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260629104610_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260615102736_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260527151722_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260527133057_0003] already calibrated -- skipping (--force to redo)
+
+=== [177] Calibrating DJI_0161 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0161] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+[DJI_20260526140456_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611185043_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260527172100_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260531094815_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611155744_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260601101621_0001] already calibrated -- skipping (--force to redo)
+
+=== [184] Calibrating DJI_0202 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0202] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+[DJI_20260527122149_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260620113703_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260531121923_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610172255_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610074410_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525162553_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260525170111_0003] already calibrated -- skipping (--force to redo)
+
+=== [192] Calibrating DJI_0003 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0003] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+=== [193] Calibrating DJI_0160 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0160] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+[DJI_20260610162413_0004] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611184425_0001] already calibrated -- skipping (--force to redo)
+
+[DJI_20260613104142_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260611084859_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260610062735_0002] already calibrated -- skipping (--force to redo)
+
+[DJI_20260526131503_0003] already calibrated -- skipping (--force to redo)
+
+[DJI_20260527180336_0002] already calibrated -- skipping (--force to redo)
+
+=== [201] Calibrating DJI_0175 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+ERROR: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry
+[DJI_0175] calibration FAILED: calibration did not complete: SRT has no gimbal orientation -- this tool requires full yaw/pitch/roll telemetry -- skipping this video entirely
+
+[DJI_20260610115535_0002] already calibrated -- skipping (--force to redo)
+
+=== [203] Calibrating DJI_20260526160814_0003 (device=cuda) ===
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+Building/loading ortho mosaic...
+Loaded cached mosaic mosaic_964bcbed154821f4.npy (2816x1536 px, zoom 17)
+Computing DEM datum shift...
+DEM datum shift (DJI abs_alt vs SRTM): -55.5 m (takeoff_elev=75.5m)
+15 keyframes distributed across frames [500, 4661] (of 4662 total, start floor=500)
+RoMa device: cuda
+2026-07-24 11:04:52.674 | INFO     | romatch.models.model_zoo.roma_models:roma_model:61 - Using coarse resolution (560, 560), and upsample res (864, 864)
+[1/15] frame 500 (16.7s): ok
+[2/15] frame 797 (26.6s): ok
+[3/15] frame 1094 (36.5s): ok
+[4/15] frame 1392 (46.4s): ok
+[5/15] frame 1689 (56.4s): ok
+[6/15] frame 1986 (66.3s): ok
+[7/15] frame 2283 (76.2s): ok
+[8/15] frame 2580 (86.1s): ok
+[9/15] frame 2878 (96.0s): ok
+[10/15] frame 3175 (105.9s): ok
+[11/15] frame 3472 (115.8s): ok
+[12/15] frame 3769 (125.8s): ok
+[13/15] frame 4067 (135.7s): ok
+[14/15] frame 4364 (145.6s): ok

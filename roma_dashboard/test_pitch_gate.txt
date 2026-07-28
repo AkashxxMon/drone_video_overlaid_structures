@@ -1,0 +1,48 @@
+Video: /home/geoint/network_storage_e/DFC Corridor/CH 44+300 To 213+400(ZONE 43&44)/190+650 - 196+650/DJI_20260526160814_0003_V.MP4
+SRT: /home/geoint/network_storage_e/DFC Corridor/CH 44+300 To 213+400(ZONE 43&44)/190+650 - 196+650/DJI_20260526160814_0003_V.SRT
+Active params: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']  |  Excluded (forced to 0, not gated): none
+15 keyframes (from frame 500 to end), 2000 tie-points/keyframe
+Parsing SRT...
+Building/loading ortho mosaic...
+Loaded cached mosaic mosaic_964bcbed154821f4.npy (2816x1536 px, zoom 17)
+Computing DEM datum shift...
+DEM datum shift (DJI abs_alt vs SRTM): -55.5 m (takeoff_elev=75.5m)
+15 keyframes distributed across frames [500, 4661] (of 4662 total, start floor=500)
+RoMa device: cuda
+2026-07-24 11:45:55.238 | INFO     | romatch.models.model_zoo.roma_models:roma_model:61 - Using coarse resolution (560, 560), and upsample res (864, 864)
+[1/15] frame 500 (16.7s): ok
+[2/15] frame 797 (26.6s): ok
+[3/15] frame 1094 (36.5s): ok
+[4/15] frame 1392 (46.4s): ok
+[5/15] frame 1689 (56.4s): ok
+[6/15] frame 1986 (66.3s): ok
+[7/15] frame 2283 (76.2s): ok
+[8/15] frame 2580 (86.1s): ok
+[9/15] frame 2878 (96.0s): ok
+[10/15] frame 3175 (105.9s): ok
+[11/15] frame 3472 (115.8s): ok
+[12/15] frame 3769 (125.8s): ok
+[13/15] frame 4067 (135.7s): ok
+[14/15] frame 4364 (145.6s): ok
+[15/15] frame 4661 (155.5s): pitch_near_horizon
+Calibration run complete.
+
+14/15 keyframes solved OK; 14/14 passed the sanity gate (checked only: ['dyaw', 'dpitch', 'droll', 'de', 'dn', 'du']).
+  frame    500 (t=  16.7s): dyaw=-3.141 dpitch=-1.035 droll=-0.370 de=+14.998 dn=+2.981 du=+4.200  (inliers=1945, rms=0.99)
+  frame    797 (t=  26.6s): dyaw=-4.238 dpitch=+0.166 droll=+0.593 de=+12.556 dn=-1.480 du=-1.164  (inliers=1814, rms=1.73)
+  frame   1094 (t=  36.5s): dyaw=-1.694 dpitch=-1.049 droll=-2.162 de=+16.250 dn=+7.266 du=+4.131  (inliers=1728, rms=1.52)
+  frame   1392 (t=  46.5s): dyaw=-0.712 dpitch=-1.019 droll=-2.937 de=+15.399 dn=+9.485 du=+2.934  (inliers=1987, rms=1.72)
+  frame   1689 (t=  56.4s): dyaw=-1.672 dpitch=-0.755 droll=-2.427 de=+15.786 dn=+1.607 du=+1.382  (inliers=1997, rms=1.82)
+  frame   1986 (t=  66.3s): dyaw=-2.126 dpitch=-1.028 droll=-1.808 de=+13.897 dn=+1.111 du=+2.539  (inliers=2000, rms=1.07)
+  frame   2283 (t=  76.2s): dyaw=-2.552 dpitch=-1.098 droll=-1.377 de=+12.457 dn=+1.207 du=+4.779  (inliers=1952, rms=0.85)
+  frame   2580 (t=  86.1s): dyaw=-1.726 dpitch=-0.414 droll=-2.179 de=+11.750 dn=+3.857 du=+3.025  (inliers=1602, rms=1.69)
+  frame   2878 (t=  96.0s): dyaw=-3.024 dpitch=-2.011 droll=-0.781 de=+17.338 dn=-1.563 du=+10.315  (inliers=1988, rms=1.15)
+  frame   3175 (t= 105.9s): dyaw=-1.377 dpitch=-0.792 droll=-2.557 de=+14.226 dn=+4.590 du=+2.071  (inliers=1907, rms=1.33)
+  frame   3472 (t= 115.8s): dyaw=-2.176 dpitch=-1.123 droll=-2.459 de=+13.485 dn=+0.727 du=+5.063  (inliers=1664, rms=1.13)
+  frame   3769 (t= 125.8s): dyaw=-2.382 dpitch=-0.777 droll=-1.643 de=+12.159 dn=+0.141 du=+4.960  (inliers=1966, rms=1.34)
+  frame   4067 (t= 135.7s): dyaw=-0.345 dpitch=-0.129 droll=-2.276 de=+12.767 dn=+6.771 du=-3.036  (inliers=1677, rms=2.06)
+  frame   4364 (t= 145.6s): dyaw=-2.293 dpitch=-0.691 droll=-0.105 de=+11.012 dn=-0.855 du=+4.423  (inliers=1409, rms=2.52)
+
+Median correction across sane keyframes: dyaw=-2.151 dpitch=-0.906 droll=-1.985 de=+13.691 dn=+1.407 du=+3.578
+Saved result to /home/geoint/projects/drone_calibraiton_dashboard/roma_dashboard/roma_calibration_results.csv
+Skipping render (--skip-render).
