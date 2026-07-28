@@ -40,19 +40,25 @@ button.generate { background: #2e7d32; border-color: #2e7d32; }
 button.generate:hover { background: #388e3c; }
 
 main { flex: 1 1 auto; display: flex; min-height: 0; }
-#videoPane, #mapPane { flex: 1 1 50%; position: relative; min-width: 0; }
-#videoPane { border-right: 2px solid #2c313a; background: #000; }
+#videoPane { flex: 1 1 50%; position: relative; min-width: 80px; }
+#mapPane { flex: 1 1 50%; position: relative; min-width: 80px; }
+#videoPane { background: #000; }
 #frameCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
 #map { width: 100%; height: 100%; background: #0b0d10; }
 .pane-hint { position: absolute; left: 8px; bottom: 8px; z-index: 500;
   background: rgba(10,12,15,.75); color: #9aa3ae; font-size: 11px;
   padding: 4px 8px; border-radius: 4px; pointer-events: none; }
 
+.resizer { flex: 0 0 auto; background: #2c313a; position: relative; z-index: 10; }
+.resizer:hover, .resizer.resizing { background: #5b9bff; }
+.resizer-col { width: 5px; cursor: col-resize; }
+.resizer-row { height: 5px; cursor: row-resize; }
+
 footer { flex: 0 0 210px; display: flex; border-top: 2px solid #2c313a;
   background: #191d22; min-height: 0; }
-#rowListWrap { flex: 1 1 55%; overflow: auto; padding: 8px 12px; }
-#resultWrap { flex: 1 1 45%; overflow: auto; padding: 8px 14px;
-  border-left: 1px solid #2c313a; }
+#rowListWrap { flex: 1 1 auto; overflow: auto; padding: 8px 12px; min-width: 120px; }
+#resultWrap { flex: 0 0 320px; overflow: auto; padding: 8px 14px;
+  margin-left: auto; min-width: 160px; }
 #rowListWrap h3, #resultWrap h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .5px;
   color: #8a919c; margin: 6px 0 4px; }
 #genLog { font-size: 11px; white-space: pre-wrap; max-height: 130px; overflow: auto; }

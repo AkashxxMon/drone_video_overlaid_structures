@@ -46,12 +46,14 @@
     <canvas id="frameCanvas"></canvas>
     <div id="videoHint" class="pane-hint">live overlay preview &mdash; wheel = zoom, drag = pan</div>
   </section>
+  <div id="mainResizer" class="resizer resizer-col" title="drag to resize"></div>
   <section id="mapPane">
     <div id="map"></div>
     <div class="pane-hint">reference map &mdash; synced to the drone's position for the current frame</div>
   </section>
 </main>
 
+<div id="footerResizer" class="resizer resizer-row" title="drag to resize"></div>
 <footer>
   <div id="rowListWrap">
     <h3>Video list (CSV)</h3>
@@ -62,6 +64,7 @@
       <tbody></tbody>
     </table>
   </div>
+  <div id="footerColResizer" class="resizer resizer-col" title="drag to resize"></div>
   <div id="resultWrap">
     <h3>Generation</h3>
     <pre id="genLog" class="muted">idle</pre>

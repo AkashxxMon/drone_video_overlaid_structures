@@ -33,10 +33,10 @@ import render_core as rc  # noqa: E402
 app = Flask(__name__, static_folder=str(APP_DIR / "static"), static_url_path="")
 
 CORRECTION_LABELS = ('dyaw', 'dpitch', 'droll', 'de', 'dn', 'du')
-RESULTS_CSV = APP_DIR / "roma_calibration_results.csv"
+RESULTS_CSV = APP_DIR / "roma_calibration_results_test.csv"
 RESULTS_FIELDS = ["Name", "timestamp", *CORRECTION_LABELS, "params_active",
                   "n_keyframes", "tie_points", "sane_angle_deg", "sane_pos_m", "n_ok", "n_sane"]
-RENDERED_DIR = APP_DIR / "rendered"
+RENDERED_DIR = PARENT_DIR / "batch_render"
 
 STATE_LOCK = threading.Lock()
 STATE = {

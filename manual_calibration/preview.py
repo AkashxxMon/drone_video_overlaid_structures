@@ -24,7 +24,7 @@ _geo = None  # lazy-loaded: lines/labels/segment-index, built once per process
 def _geometry():
     global _geo
     if _geo is None:
-        lines, labels, line_colors = rc.load_geometry_sources()
+        lines, labels, line_colors, _ = rc.load_geometry_sources()
         s_lon1, s_lat1, s_lon2, s_lat2, s_line = rc.build_segment_index(lines)
         _geo = {
             'labels': labels, 'line_colors': line_colors,
@@ -68,7 +68,7 @@ def render_frame(frame_bgr, drone, img_w, img_h, sensor_w_mm=None):
         if inside:
             cv2.line(canvas, pt1, pt2, geo['line_colors'][int(geo['s_line'][i])], rc.LINE_THICKNESS, cv2.LINE_AA)
 
-    for name, lon, lat in geo['labels']:
+    for name, lon, lat, multi_line in geo['labels']:
         if rc.haversine(drone['lat'], drone['lon'], lat, lon) > rc.LABEL_MAX_DISTANCE_M:
             continue
         result = rc.project_point(drone, lon, lat, terrain_elev, img_w, img_h, sensor_w_mm)
@@ -81,6 +81,6 @@ def render_frame(frame_bgr, drone, img_w, img_h, sensor_w_mm=None):
         if 0 <= px <= img_w and 0 <= py <= img_h:
             rc.draw_point_marker(canvas, px, py)
         if 0 <= lx <= img_w and 0 <= ly <= img_h:
-            rc.draw_label(canvas, name, lx, ly, img_w, img_h)
+            rc.draw_label(canvas, name, lx, ly, img_w, img_h, multi_line=multi_line)
 
     return canvas

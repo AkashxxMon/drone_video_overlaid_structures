@@ -33,6 +33,11 @@ def main():
     parser.add_argument('--max-duration-s', type=float, default=None)
     parser.add_argument('--chainage-text', default='',
                          help='e.g. "15+200 to 17+200", shown on the intro card')
+    parser.add_argument('--title-line', dest='title_lines', action='append', default=None,
+                         help='intro card title line -- pass 3 times (once per line) to override '
+                              'render_core.INTRO_TITLE_LINES for this video, e.g. '
+                              '--title-line "DFC East West Corridor" --title-line "Kharagpur Dankuni Section" '
+                              '--title-line "Alignment Video Walkthrough"')
     parser.add_argument('--cv-threads', type=int, default=None,
                          help='cap OpenCV/TBB internal threads for this process -- when '
                               'batch_roma_calibration.py runs many render_one.py subprocesses '
@@ -48,7 +53,7 @@ def main():
 
     rc.render_video(args.video, args.srt, args.output, correction=tuple(args.correction),
                      use_dem=args.use_dem, max_duration_s=args.max_duration_s,
-                     chainage_text=args.chainage_text, log=log)
+                     chainage_text=args.chainage_text, title_lines=args.title_lines, log=log)
     log(f"Done -> {args.output}")
 
 

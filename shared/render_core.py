@@ -35,14 +35,55 @@ GEOJSON_DIR = str(Path(__file__).parent / "geojsons")
 COLOR_MAGENTA = "255,0,255"
 COLOR_CYAN = "255,255,0"
 COLOR_RED = "0,0,255"
+COLOR_YELLOW = "0,255,255"
+COLOR_ORANGE = "0,140,255"
+COLOR_BLACK = "0,0,0"
+COLOR_WHITE = "255,255,255"
 
-CHAINAGE_PATH = str(Path(GEOJSON_DIR) / "land_boundary_exg_line.geojson")  # existing RoW boundary (magenta)
-ADDITIONAL_LAYERS = [
-    (str(Path(GEOJSON_DIR) / "land_boundary_prop_line.geojson"), COLOR_CYAN),   # proposed RoW boundary
-    (str(Path(GEOJSON_DIR) / "structure_locations_lines.geojson"), COLOR_RED),  # centerline / structures
-]
-STRUCTURE_LABELS_PATH = str(Path(GEOJSON_DIR) / "structure_locations_points.geojson")
-LINE_COLOR_BGR = COLOR_MAGENTA
+# Network-wide DFC master geometry (all sections/corridors) + the
+# bridge-specific overlay, corrected/matched to this project's bridge list,
+# plus district administrative boundaries (outline-only, no fill, no name/
+# label logic of any kind -- see load_geometry_sources/
+# DIST_BOUNDARY_COLOR_BGR_STR). Only these 5 files are active -- the old
+# per-corridor land_boundary_*/structure_locations_* files are no longer
+# wired in.
+BRIDGES_LINES_PATH = str(Path(GEOJSON_DIR) / "Bridges_corrected_lines.geojson")
+BRIDGES_POINTS_PATH = str(Path(GEOJSON_DIR) / "Bridges_corrected_points.geojson")
+MASTER_LINES_PATH = str(Path(GEOJSON_DIR) / "DFCC_master_all_sections_Lines.geojson")
+MASTER_POINTS_PATH = str(Path(GEOJSON_DIR) / "DFCC_master_all_sections_Points.geojson")
+DIST_BOUNDARY_PATH = str(Path(GEOJSON_DIR) / "dist_dfcc.geojson")
+DST_NAMES_PATH = str(Path(GEOJSON_DIR) / "dst_names.geojson")  # district-name WORD glyphs, as tiny
+                                                                # MultiPolygon letterform outlines --
+                                                                # rendered as plain white outlines (see
+                                                                # DST_NAMES_COLOR_BGR_STR)
+
+BRIDGES_LINE_COLOR_BGR_STR = COLOR_ORANGE
+# DFCC_master_all_sections_Lines.geojson lines are colored per-feature by
+# their own `feature_type` property (see MASTER_LINE_COLOR_BY_FEATURE_TYPE)
+# rather than one flat color for the whole file -- MASTER_LINE_COLOR_BGR_STR
+# remains as the fallback for any feature_type not in that map (and is what
+# the legend/map-layer swatch shows, since a single swatch can't represent
+# multiple line colors).
+MASTER_LINE_COLOR_BGR_STR = COLOR_MAGENTA
+MASTER_LINE_COLOR_BY_FEATURE_TYPE = {
+    'centerline': COLOR_RED,
+    'tick': COLOR_RED,
+    'ROW': COLOR_MAGENTA,
+}
+LINE_COLOR_BGR = MASTER_LINE_COLOR_BGR_STR  # kept for callers/legend that still read this name
+
+DIST_BOUNDARY_COLOR_BGR_STR = COLOR_YELLOW
+DIST_BOUNDARY_DASH_M = 15.0  # dotted district line: solid for this many meters, gap for the same
+
+DST_NAMES_COLOR_BGR_STR = COLOR_BLACK  # dst_names.geojson word-glyph outlines, undotted
+DST_NAMES_FILL_COLOR_BGR_STR = COLOR_WHITE  # glyph interior fill
+DST_NAMES_FILL_ALPHA = 0.5
+
+# DFCC_master_all_sections_Points.geojson has many point categories (its own
+# feature_type property) beyond what should render as labels -- only chg
+# (running chainage, e.g. "CH: 228+700") and structures (e.g. "Viaduct - 3")
+# are shown; special_points (TTP/CTP tangent markers) etc are not.
+MASTER_POINT_FEATURE_TYPES = ('chg', 'structures')
 
 MAX_DISTANCE_M = 2000.0     # only consider chainage segments passing within this many meters of the drone
 SENSOR_WIDTH_MM = 36.0      # assumed equivalent full-frame sensor width, for focal_len-to-pixel conversion
@@ -53,6 +94,7 @@ LABEL_FONT_SCALE = 1.2
 LABEL_MAX_DISTANCE_M = 700.0
 LABEL_PULL_TO_CENTER = 0.0
 LABEL_POINT_GAP_PX = 18
+LABEL_HORIZONTAL_GAP_PX = 20  # clears the marker/line before the label box's own bg padding starts
 POINT_MARKER_RADIUS_PX = 6
 POINT_MARKER_OUTLINE_PX = 2
 POINT_MARKER_COLOR_BGR = (255, 255, 255)
@@ -69,9 +111,9 @@ DISCLAIMER_BG_ALPHA = 0.55
 DISCLAIMER_WRAP_WIDTH_RATIO = 1.0
 
 LEGEND_ENTRIES = [
-    ("Existing Boundary", LINE_COLOR_BGR),
-    ("Proposed Boundary", COLOR_CYAN),
-    ("Centerline / Structures", COLOR_RED),
+    ("Centerline", MASTER_LINE_COLOR_BY_FEATURE_TYPE['centerline']),
+    ("ROW", MASTER_LINE_COLOR_BY_FEATURE_TYPE['ROW']),
+    ("Bridges / Structures", BRIDGES_LINE_COLOR_BGR_STR),
 ]
 LEGEND_FONT_SCALE = 1.4
 LEGEND_BG_ALPHA = 0.55
@@ -109,7 +151,7 @@ ASSETS_DIR = Path(__file__).parent / "assets"
 AARVEE_LOGO_PATH = str(ASSETS_DIR / "aarvee_logo.png")
 DFCCIL_LOGO_PATH = str(ASSETS_DIR / "DFCCIL_logo.png")
 INTRO_SECONDS = 4.0
-INTRO_TITLE_LINES = ["DFC East West Corridor", "Andal Dankuni Section", "Alignment Video Walkthrough"]
+INTRO_TITLE_LINES = ["DFC East West Corridor", "Bhusaval Dankuni Section", "Alignment Video Walkthrough"]
 INTRO_DATE_TEXT = "July 2026"
 INTRO_FONT_DIR = Path("/usr/share/fonts/truetype/liberation")
 
@@ -119,8 +161,8 @@ INTRO_FONT_DIR = Path("/usr/share/fonts/truetype/liberation")
 
 def _get_video_writer_codec(log=print):
     """Returns (fourcc_code, codec_name) tuple for video encoding."""
-    log("Using OpenCV software H.264 encoding (mp4v)")
-    return cv2.VideoWriter_fourcc(*"mp4v"), "Software mp4v"
+    log("Using OpenCV MPEG-4 encoding (mp4v)")
+    return cv2.VideoWriter_fourcc(*"mp4v"), "MPEG-4 (mp4v)"
 
 
 def get_output_path(video_path, suffix="_overlaid_1080p", output_base_dir=None):
@@ -251,17 +293,29 @@ def _clean_label_text(text):
     return re.sub(r'\s+', ' ', text).strip()
 
 
-def parse_chainage_geojson(path):
+def parse_chainage_geojson(path, point_filter=None):
     """LineString/MultiLineString features -> polylines; named Point features
-    (e.g. "CH: 496+500") -> (name, lon, lat) label tuples."""
-    data = json.loads(Path(path).read_text(encoding='utf-8-sig'))
-    lines, labels = [], []
+    (e.g. "CH: 496+500") -> (name, lon, lat) label tuples.
 
-    def add_line(coords):
+    point_filter: optional callable(properties_dict) -> bool. When given,
+    only Point features whose properties pass this check become labels --
+    e.g. DFCC_master_all_sections_Points.geojson has far more point
+    categories (chg/special_points/structures/etc, via its own
+    feature_type property) than should actually render as labels.
+
+    Returns (lines, labels, line_feature_types) -- line_feature_types[i] is
+    feature i's own `feature_type` property value (or None if absent), same
+    length/order as `lines`, so callers can color lines by feature_type
+    (see load_geometry_sources) instead of one flat color per source file."""
+    data = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    lines, labels, line_feature_types = [], [], []
+
+    def add_line(coords, feature_type):
         pts = [(float(c[0]), float(c[1])) for c in coords
                if len(c) >= 2 and c[0] != 0 and c[1] != 0]
         if len(pts) >= 2:
             lines.append(pts)
+            line_feature_types.append(feature_type)
 
     for feat in data.get('features', []):
         geom = feat.get('geometry') or {}
@@ -269,18 +323,142 @@ def parse_chainage_geojson(path):
         coords = geom.get('coordinates')
         if not coords:
             continue
+        props = feat.get('properties') or {}
         if gtype == 'LineString':
-            add_line(coords)
+            add_line(coords, props.get('feature_type'))
         elif gtype == 'MultiLineString':
             for part in coords:
-                add_line(part)
+                add_line(part, props.get('feature_type'))
         elif gtype == 'Point':
-            props = feat.get('properties') or {}
+            if point_filter is not None and not point_filter(props):
+                continue
             name = props.get('name') or props.get('Name')
             if name and len(coords) >= 2:
                 labels.append((_clean_label_text(str(name)), float(coords[0]), float(coords[1])))
 
-    return lines, labels
+    return lines, labels, line_feature_types
+
+
+def _dash_ring(pts, dash_m):
+    """Splits a closed ring's perimeter into alternating dash_m-long ON/OFF
+    stretches (walked along the actual ring, not straight-line chords),
+    returning only the ON stretches as separate short polylines -- so the
+    ring renders dotted once each ON stretch becomes its own entry in
+    `lines` and gets drawn by the existing per-frame segment pipeline
+    unchanged (a gap is simply a stretch with no line data at all, not a
+    styling flag on a continuous line)."""
+    if len(pts) < 2 or dash_m <= 0:
+        return [pts]
+
+    on = True
+    dist_in_stretch = 0.0
+    current_dash = [pts[0]]
+    dashes = []
+    cursor = pts[0]
+
+    ring = pts + [pts[0]]  # walk all the way back to the start, closing the ring
+    for i in range(1, len(ring)):
+        seg_end = ring[i]
+        seg_len_m = haversine(cursor[1], cursor[0], seg_end[1], seg_end[0])
+        while seg_len_m > 0:
+            step_m = min(dash_m - dist_in_stretch, seg_len_m)
+            frac = step_m / seg_len_m
+            next_pt = (cursor[0] + (seg_end[0] - cursor[0]) * frac,
+                       cursor[1] + (seg_end[1] - cursor[1]) * frac)
+            if on:
+                current_dash.append(next_pt)
+            dist_in_stretch += step_m
+            seg_len_m -= step_m
+            cursor = next_pt
+            if dist_in_stretch >= dash_m - 1e-9:
+                if on and len(current_dash) >= 2:
+                    dashes.append(current_dash)
+                on = not on
+                current_dash = [cursor] if on else None
+                dist_in_stretch = 0.0
+    if on and current_dash and len(current_dash) >= 2:
+        dashes.append(current_dash)
+    return dashes
+
+
+def parse_boundary_lines_only(path, dash_m=None):
+    """District/state administrative-boundary geojson (Polygon/MultiPolygon
+    features) -> boundary_rings, for OUTLINE-ONLY rendering (no fill, no
+    name/point-in-polygon tracking of any kind -- just draws the lines).
+
+    dash_m is None -> every ring (exterior + holes) as one continuous
+    polyline. dash_m set -> each ring is first split into alternating
+    dash_m-long ON/OFF stretches (_dash_ring) and only the ON stretches
+    become separate polylines, so the boundary renders dotted. Either way,
+    in the exact (lines) shape parse_chainage_geojson returns, so it
+    concatenates straight into load_geometry_sources' existing lines/
+    line_colors arrays and draws through the current per-frame segment
+    pipeline unchanged."""
+    data = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    boundary_rings = []
+
+    for feat in data.get('features', []):
+        geom = feat.get('geometry') or {}
+        gtype = geom.get('type')
+        coords = geom.get('coordinates')
+        if not coords:
+            continue
+
+        if gtype == 'Polygon':
+            polys = [coords]
+        elif gtype == 'MultiPolygon':
+            polys = coords
+        else:
+            continue
+
+        for poly in polys:
+            for ring in poly:
+                pts = [(float(c[0]), float(c[1])) for c in ring if len(c) >= 2]
+                if len(pts) >= 3:
+                    if dash_m:
+                        boundary_rings.extend(_dash_ring(pts, dash_m))
+                    else:
+                        boundary_rings.append(pts)
+
+    return boundary_rings
+
+
+def parse_boundary_fill_polygons(path):
+    """District/state administrative-boundary geojson (Polygon/MultiPolygon
+    features) -> a list of polygon-parts, each itself a list of rings
+    ([(lon, lat), ...] exterior first, then any holes) -- for FILL
+    rendering (draw_glyph_fills), where exterior + holes of the SAME part
+    must be passed to cv2.fillPoly TOGETHER in one call for the holes to be
+    correctly punched out (verified: fillPoly uses even-odd fill across
+    multiple contours in a single call). Completely separate from
+    parse_boundary_lines_only's flattened, per-ring outline segments."""
+    data = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    fill_polygons = []
+
+    for feat in data.get('features', []):
+        geom = feat.get('geometry') or {}
+        gtype = geom.get('type')
+        coords = geom.get('coordinates')
+        if not coords:
+            continue
+
+        if gtype == 'Polygon':
+            polys = [coords]
+        elif gtype == 'MultiPolygon':
+            polys = coords
+        else:
+            continue
+
+        for poly in polys:
+            rings = []
+            for ring in poly:
+                pts = [(float(c[0]), float(c[1])) for c in ring if len(c) >= 2]
+                if len(pts) >= 3:
+                    rings.append(pts)
+            if rings:
+                fill_polygons.append(rings)
+
+    return fill_polygons
 
 
 # --------------------------------------------------------------------------
@@ -394,6 +572,47 @@ def project_segment(cam, P1, P2):
     return to_px(P1, z1), to_px(P2, z2)
 
 
+def project_segments_batch(cam, P1, P2):
+    """Vectorized equivalent of calling project_segment(cam, P1[i], P2[i]) for
+    every row -- same near-plane clip + pinhole projection math, but done as
+    array ops across all N segments in one frame instead of a Python-level
+    loop calling a scalar function per segment (the per-frame hot path in
+    render_video, where N is in the thousands and this runs once per frame).
+
+    P1, P2: (N, 3) arrays of segment endpoints in the camera-centered ENU
+    frame (i.e. drone position already subtracted out).
+
+    Returns (visible, x1, y1, x2, y2): `visible` is a (N,) bool mask (False
+    where the whole segment is behind the near plane, matching
+    project_segment returning None); the coordinate arrays are only
+    meaningful where visible is True."""
+    z1, z2 = P1 @ cam['D'], P2 @ cam['D']
+    visible = (z1 > NEAR_PLANE_M) | (z2 > NEAR_PLANE_M)
+
+    # Clip the near-plane-crossing endpoint onto the near plane, same as the
+    # scalar version's `Pc = P1 + t * (P2 - P1)`. Segments fully in front of
+    # (or fully behind) the near plane are unaffected by this (t is only
+    # applied where used below).
+    denom = np.where(z2 != z1, z2 - z1, 1.0)  # avoid /0; result unused where z1==z2 and both clipped
+    t = (NEAR_PLANE_M - z1) / denom
+    Pc = P1 + t[:, None] * (P2 - P1)
+
+    clip1 = z1 <= NEAR_PLANE_M
+    clip2 = (~clip1) & (z2 <= NEAR_PLANE_M)
+    P1c = np.where(clip1[:, None], Pc, P1)
+    z1c = np.where(clip1, NEAR_PLANE_M, z1)
+    P2c = np.where(clip2[:, None], Pc, P2)
+    z2c = np.where(clip2, NEAR_PLANE_M, z2)
+
+    x1, y1 = P1c @ cam['R'], P1c @ cam['U']
+    x2, y2 = P2c @ cam['R'], P2c @ cam['U']
+    px1 = cam['cx'] + cam['fx'] * x1 / z1c
+    py1 = cam['cy'] - cam['fx'] * y1 / z1c
+    px2 = cam['cx'] + cam['fx'] * x2 / z2c
+    py2 = cam['cy'] - cam['fx'] * y2 / z2c
+    return visible, px1, py1, px2, py2
+
+
 def haversine(lat1, lon1, lat2, lon2):
     R = 6371000.0
     p1, p2 = math.radians(lat1), math.radians(lat2)
@@ -416,6 +635,35 @@ def build_segment_index(lines):
             np.array(line_ids, dtype=np.int64))
 
 
+def label_point_side(px, py, seg_px1, seg_py1, seg_px2, seg_py2):
+    """True if (px, py) sits to the RIGHT (screen-space, larger x) of the
+    nearest reference-line segment -- i.e. pulling a multi-line label box
+    further left would cross the line, so it should extend right instead.
+
+    seg_px1/py1/px2/py2: already-projected screen coords of this frame's
+    VISIBLE reference-line segments (e.g. the red centerline/structures
+    layer) -- the same per-frame projection the main overlay draw already
+    computes, not reprojected here. Picks the single nearest segment by
+    point-to-segment distance, then uses the sign of the 2D cross product
+    of (segment direction) x (point - segment start) to tell which side
+    the point is on. Falls back to True (right) if no reference segments
+    are visible this frame -- matches this codebase's default of anchoring
+    new labels to the right of their marker dot."""
+    if len(seg_px1) == 0:
+        return True
+
+    dx, dy = seg_px2 - seg_px1, seg_py2 - seg_py1
+    wx, wy = px - seg_px1, py - seg_py1
+    seg_len_sq = np.maximum(dx * dx + dy * dy, 1e-9)
+    t = np.clip((wx * dx + wy * dy) / seg_len_sq, 0.0, 1.0)
+    nearest_x, nearest_y = seg_px1 + t * dx, seg_py1 + t * dy
+    dist_sq = (px - nearest_x) ** 2 + (py - nearest_y) ** 2
+    i = int(np.argmin(dist_sq))
+
+    cross = dx[i] * wy[i] - dy[i] * wx[i]
+    return cross < 0  # screen y grows downward, so this sign = point right of segment direction
+
+
 # --------------------------------------------------------------------------
 # Drawing
 # --------------------------------------------------------------------------
@@ -433,14 +681,42 @@ def _wrap_text(text, max_chars):
     return lines or [text]
 
 
-def split_label_lines(name):
-    """'Chainage Km: 16.982 Minor Bridge NO:-29' -> two lines; anything else
-    stays one line."""
-    m = re.match(r'(Chainage\s*Km:\s*[\d.]+)\s+(.+)$', name)
-    if m:
-        desc = ' '.join(m.group(2).split())
-        return [m.group(1)] + _wrap_text(desc, LABEL_WRAP_CHARS)
-    return [name]
+BRIDGE_TYPE_KEYWORDS = ('RCC', 'PSC', 'Composite', 'OWG', 'OCW', 'ROR')
+
+_BRIDGE_TYPE_PATTERN = re.compile(r'\b(?:' + '|'.join(BRIDGE_TYPE_KEYWORDS) + r')\b')
+
+
+def split_label_lines(name, multi_line=True):
+    """'CH: 0+826.954 Br. No. : 0/6 Drain + BT Road RCC Box RUB 2x 5 x 4'
+    (post-whitespace-collapse) -> three lines:
+        'CH: 0+826.954'
+        'Br. No. : 0/6 Drain + BT Road'
+        'RCC Box RUB 2x 5 x 4'
+    Falls back to a CH:-line + one description line if no recognized bridge-
+    type keyword (BRIDGE_TYPE_KEYWORDS) is found -- e.g. "...Bow String
+    Girder ROB..." labels, which use none of them. Anything not starting
+    with 'CH:' stays a single unwrapped line, unchanged from before.
+
+    multi_line=False skips the CH:/Br. No.:/<type> split entirely and
+    returns the name as-is (single line) -- for label sources whose "name"
+    is already meant to be shown plainly, e.g.
+    DFCC_master_all_sections_Points.geojson's chg/structures labels
+    ("CH: 228+700", "Viaduct - 3")."""
+    if not multi_line:
+        return [name]
+    clean = ' '.join(name.split())
+    m = re.match(r'(CH:\s*[\-\d.+]+)\s+(Br\.\s*No\.\s*:.*)$', clean)
+    if not m:
+        return [name]
+    chainage_line, rest = m.group(1), m.group(2)
+
+    kw_match = _BRIDGE_TYPE_PATTERN.search(rest)
+    if not kw_match:
+        return [chainage_line] + _wrap_text(rest, LABEL_WRAP_CHARS)
+
+    desc_line = rest[:kw_match.start()].rstrip()
+    type_line = rest[kw_match.start():].strip()
+    return [chainage_line, desc_line] + _wrap_text(type_line, LABEL_WRAP_CHARS)
 
 
 def draw_point_marker(canvas, x, y):
@@ -449,11 +725,21 @@ def draw_point_marker(canvas, x, y):
     cv2.circle(canvas, (x, y), POINT_MARKER_RADIUS_PX, POINT_MARKER_COLOR_BGR, -1, cv2.LINE_AA)
 
 
-def draw_label(canvas, name, lx, ly, frame_w, frame_h, placed=None):
+def draw_label(canvas, name, lx, ly, frame_w, frame_h, placed=None, label_on_right=False, multi_line=True):
     """`placed`: per-frame list of already-drawn structure-label rects; a new
-    box that would overlap one is pushed straight down until it clears."""
+    box that would overlap one is pushed straight down until it clears.
+
+    `label_on_right`: multi-line labels default to sitting left of the anchor
+    point (`lx`, just right of the marker dot) -- correct for a west->east
+    flight, where the rail line/marker sits to the label's right. A flight
+    flown in reverse (east->west) needs this mirrored so the box doesn't
+    overlap the line: pass True to keep the box anchored at `lx` (right of
+    the dot) instead of pulling it left by its own width.
+
+    `multi_line`: False for label sources that should always render as a
+    single plain line (see split_label_lines)."""
     font = cv2.FONT_HERSHEY_SIMPLEX
-    text_lines = split_label_lines(name)
+    text_lines = split_label_lines(name, multi_line=multi_line)
     sizes = [cv2.getTextSize(t, font, LABEL_FONT_SCALE, 2) for t in text_lines]
     th_max = max(th for (_, th), _ in sizes)
     bl_max = max(bl for _, bl in sizes)
@@ -462,7 +748,8 @@ def draw_label(canvas, name, lx, ly, frame_w, frame_h, placed=None):
     box_pad = 8
 
     if len(text_lines) > 1:
-        lx = max(lx - box_w, box_pad)
+        if not label_on_right:
+            lx = max(lx - box_w, box_pad)
         if placed is not None:
             rx1, rx2 = lx - box_pad, lx + box_w + box_pad
             ry1 = ly - th_max - box_pad
@@ -539,10 +826,13 @@ def draw_disclaimer(canvas, frame_w, frame_h, text=None):
 
 
 def draw_legend(canvas, frame_w, frame_h):
-    if not LEGEND_ENTRIES:
-        return
-    font, scale, thickness = cv2.FONT_HERSHEY_SIMPLEX, LEGEND_FONT_SCALE, 1
+    """Returns the box's bottom y (frame_w // 80 margin's own top-anchor y if
+    there's no legend at all) -- unused by current callers, kept for any
+    future top-right panel that wants to stack directly below it."""
     margin = max(24, frame_w // 80)
+    if not LEGEND_ENTRIES:
+        return margin
+    font, scale, thickness = cv2.FONT_HERSHEY_SIMPLEX, LEGEND_FONT_SCALE, 1
     pad_x, pad_y = 10, 8
     swatch_w, swatch_h, gap = 28, 14, 8
 
@@ -569,6 +859,7 @@ def draw_legend(canvas, frame_w, frame_h):
         cv2.putText(canvas, label, (x + swatch_w + gap, y + (line_h + text_h) // 2),
                     font, scale, (255, 255, 255), thickness, cv2.LINE_AA)
         y += line_h
+    return by2
 
 
 def draw_telemetry_hud(canvas, drone, frame_w, frame_h):
@@ -605,29 +896,138 @@ def draw_telemetry_hud(canvas, drone, frame_w, frame_h):
         cv2.putText(canvas, line, (x, y + i * line_h), font, scale, (255, 255, 255), thickness, cv2.LINE_AA)
 
 
+def draw_glyph_fills(canvas, drone, glyph_fill_polygons, terrain_elev, img_w, img_h, sensor_w_mm,
+                     fill_color_bgr, fill_alpha, outline_color_bgr):
+    """dst_names.geojson word-glyph interiors: semi-transparent fill (holes
+    -- letters like O/A/D -- punched out via cv2.fillPoly's even-odd rule
+    across a glyph's exterior+hole rings in one call) plus a solid outline
+    on top. Each glyph is tiny (a single letterform), so unlike the
+    kilometers-wide line layers, projecting every ring vertex individually
+    per glyph per frame is cheap -- there are only ever a handful of glyphs
+    anywhere near a given flight (see the auto-crop bbox filter in
+    render_video) and at most a few visible in any one frame.
+
+    A glyph is skipped entirely for this frame if ANY of its vertices fail
+    to project (project_point returns None, i.e. behind the camera) --
+    correctly clipping a partially-behind-camera polygon would need real
+    near-plane polygon clipping, not worth it for something this small; a
+    glyph that's mostly behind the camera anyway isn't legible regardless."""
+    for rings in glyph_fill_polygons:
+        screen_rings = []
+        skip = False
+        for ring in rings:
+            screen_pts = []
+            for lo, la in ring:
+                result = project_point(drone, lo, la, terrain_elev, img_w, img_h, sensor_w_mm)
+                if result is None:
+                    skip = True
+                    break
+                screen_pts.append(result)
+            if skip:
+                break
+            screen_rings.append(np.array(screen_pts, dtype=np.int32))
+        if skip or not screen_rings:
+            continue
+
+        xs = np.concatenate([r[:, 0] for r in screen_rings])
+        ys = np.concatenate([r[:, 1] for r in screen_rings])
+        x1, y1 = max(0, int(xs.min()) - 2), max(0, int(ys.min()) - 2)
+        x2, y2 = min(img_w, int(xs.max()) + 2), min(img_h, int(ys.max()) + 2)
+        if x2 <= x1 or y2 <= y1:
+            continue  # entirely off-screen
+
+        if fill_alpha > 0:
+            mask = np.zeros((y2 - y1, x2 - x1), dtype=np.uint8)
+            shifted_rings = [r - [x1, y1] for r in screen_rings]
+            cv2.fillPoly(mask, shifted_rings, 255)
+            roi = canvas[y1:y2, x1:x2]
+            fill = np.empty_like(roi); fill[:] = fill_color_bgr
+            blended = cv2.addWeighted(roi, 1.0 - fill_alpha, fill, fill_alpha, 0)
+            roi[mask.astype(bool)] = blended[mask.astype(bool)]
+
+        for ring in screen_rings:
+            cv2.polylines(canvas, [ring], isClosed=True, color=outline_color_bgr, thickness=1, lineType=cv2.LINE_AA)
+
+
 # --------------------------------------------------------------------------
 # Geometry loading (shared by preview.py and render_video)
 # --------------------------------------------------------------------------
 
+def _master_point_filter(props):
+    return props.get('feature_type') in MASTER_POINT_FEATURE_TYPES
+
+
 def load_geometry_sources():
-    """Chainage/boundary/structure-label polylines + labels + per-line BGR
-    color tuples, from the CONFIG paths above."""
-    line_color = tuple(int(x) for x in LINE_COLOR_BGR.split(","))
-    sources = [(CHAINAGE_PATH, line_color)]
-    sources += [(p, tuple(int(x) for x in c.split(","))) for p, c in ADDITIONAL_LAYERS]
-    if STRUCTURE_LABELS_PATH:
-        # tagged same as CHAINAGE_PATH (not "bridge"): its Point labels render
-        # as plain floating text, not offset-anchored structure labels
-        sources.append((STRUCTURE_LABELS_PATH, line_color))
+    """Line + label geometry from the 5 active geojsons:
+      - Bridges_corrected_lines.geojson (orange) + _points.geojson: bridge
+        labels get the 3-line CH:/Br. No.:/<type> split (see
+        split_label_lines) -- multi_line=True.
+      - DFCC_master_all_sections_Lines.geojson: colored per-feature by its
+        own feature_type property (MASTER_LINE_COLOR_BY_FEATURE_TYPE --
+        centerline/tick red, ROW magenta; anything else falls back to
+        MASTER_LINE_COLOR_BGR_STR) + _Points.geojson filtered to
+        feature_type in MASTER_POINT_FEATURE_TYPES (chg + structures): plain
+        single-line "name" text only, no split -- multi_line=False.
+      - dist_dfcc.geojson: district administrative boundaries, dotted,
+        OUTLINE ONLY (no fill -- these are MultiPolygons, but only their ring
+        edges get added to `lines`, drawn through the exact same per-frame
+        segment pipeline as every other line layer -- see _dash_ring/
+        DIST_BOUNDARY_DASH_M for how "dotted" is achieved with no special-
+        casing in the draw loop). No name/label logic at all -- just lines.
+      - dst_names.geojson: district-name WORD glyphs (each district's name
+        spelled out as tiny MultiPolygon letterform outlines, scattered
+        across that district's area). Outline: same treatment as
+        dist_dfcc.geojson (parse_boundary_lines_only, ring edges added to
+        `lines`, drawn through the identical per-frame segment pipeline),
+        just black (DST_NAMES_COLOR_BGR_STR) and UNDOTTED (no dash_m).
+        Fill: each glyph's exterior+holes (parse_boundary_fill_polygons)
+        get a semi-transparent white interior (DST_NAMES_FILL_COLOR_BGR_STR/
+        DST_NAMES_FILL_ALPHA, see the render loop's draw_glyph_fills), holes
+        (letters like O/A/D) correctly punched out via cv2.fillPoly's
+        even-odd rule across a glyph's rings in one call. Entirely separate
+        from dist_dfcc.geojson above.
+
+    Returns (lines, labels, line_colors, glyph_fill_polygons) -- `labels` is
+    (name, lon, lat, multi_line) 4-tuples (multi_line tells draw_label(),
+    via the render loop, whether this label may use the 3-line split);
+    `glyph_fill_polygons` is dst_names.geojson's per-glyph ring groups from
+    parse_boundary_fill_polygons, for the render loop's fill."""
+    bridges_color = tuple(int(x) for x in BRIDGES_LINE_COLOR_BGR_STR.split(","))
+    master_default_color = tuple(int(x) for x in MASTER_LINE_COLOR_BGR_STR.split(","))
+    master_color_by_feature_type = {
+        ft: tuple(int(x) for x in color_str.split(","))
+        for ft, color_str in MASTER_LINE_COLOR_BY_FEATURE_TYPE.items()
+    }
+    dist_color = tuple(int(x) for x in DIST_BOUNDARY_COLOR_BGR_STR.split(","))
+    dst_names_color = tuple(int(x) for x in DST_NAMES_COLOR_BGR_STR.split(","))
 
     lines, labels, line_colors = [], [], []
-    for path, color in sources:
-        src_lines, src_labels = parse_chainage_geojson(path)
-        lines.extend(src_lines)
-        line_colors.extend([color] * len(src_lines))
-        labels.extend((n, lo, la) for n, lo, la in src_labels)
 
-    return lines, labels, line_colors
+    src_lines, src_labels, _ = parse_chainage_geojson(BRIDGES_LINES_PATH)
+    lines.extend(src_lines)
+    line_colors.extend([bridges_color] * len(src_lines))
+    labels.extend((n, lo, la, True) for n, lo, la in src_labels)
+
+    _, src_labels, _ = parse_chainage_geojson(BRIDGES_POINTS_PATH)
+    labels.extend((n, lo, la, True) for n, lo, la in src_labels)
+
+    src_lines, _, src_feature_types = parse_chainage_geojson(MASTER_LINES_PATH)
+    lines.extend(src_lines)
+    line_colors.extend(master_color_by_feature_type.get(ft, master_default_color) for ft in src_feature_types)
+
+    _, src_labels, _ = parse_chainage_geojson(MASTER_POINTS_PATH, point_filter=_master_point_filter)
+    labels.extend((n, lo, la, False) for n, lo, la in src_labels)
+
+    dist_rings = parse_boundary_lines_only(DIST_BOUNDARY_PATH, dash_m=DIST_BOUNDARY_DASH_M)
+    lines.extend(dist_rings)
+    line_colors.extend([dist_color] * len(dist_rings))
+
+    dst_names_rings = parse_boundary_lines_only(DST_NAMES_PATH)  # no dash_m -- undotted, see DST_NAMES_COLOR_BGR_STR
+    lines.extend(dst_names_rings)
+    line_colors.extend([dst_names_color] * len(dst_names_rings))
+    glyph_fill_polygons = parse_boundary_fill_polygons(DST_NAMES_PATH)
+
+    return lines, labels, line_colors, glyph_fill_polygons
 
 
 def flight_chainage_range(records):
@@ -636,8 +1036,16 @@ def flight_chainage_range(records):
     bounding box (no slack at the start), or within LABEL_MAX_DISTANCE_M
     (haversine, not a rectangular approximation of it) of the LAST frame --
     the same radius render_video() itself uses to decide whether a label
-    gets drawn at all, applied only past the end, not the start."""
-    if not STRUCTURE_LABELS_PATH:
+    gets drawn at all, applied only past the end, not the start.
+
+    Kept for manual_calibration/ (save_chainages_only.py, batch_render.py),
+    which still derives chainage this way. roma_dashboard no longer calls
+    this -- render_video()'s chainage_text is passed in explicitly instead
+    (see chainage_text_from). NOTE: the regex below already doesn't match
+    BRIDGES_POINTS_PATH's current label format ("CH: X+XXX.XXX", not
+    "Chainage Km: X.XXX"), so this has likely been returning None with
+    today's data regardless -- left as-is, not in scope to fix here."""
+    if not BRIDGES_POINTS_PATH:
         return None
 
     frames = sorted(records.keys())
@@ -648,7 +1056,7 @@ def flight_chainage_range(records):
     lat_min, lat_max = lats.min(), lats.max()
     lon_min, lon_max = lons.min(), lons.max()
 
-    _, labels = parse_chainage_geojson(STRUCTURE_LABELS_PATH)
+    _, labels, _ = parse_chainage_geojson(BRIDGES_POINTS_PATH)
     km_values = []
     for name, lo, la in labels:
         m = re.search(r'Chainage\s*Km:\s*([\d.]+)', name)
@@ -671,9 +1079,36 @@ def format_chainage(km):
 
 
 def chainage_text_for(records):
-    """'157+528 to 159+666', or '' if no chainage-labeled point is nearby."""
+    """'157+528 to 159+666', or '' if no chainage-labeled point is nearby.
+    Kept for manual_calibration/ -- see flight_chainage_range's docstring."""
     r = flight_chainage_range(records)
     return f"{format_chainage(r[0])} to {format_chainage(r[1])}" if r else ""
+
+
+def chainage_text_from(start_km, end_km):
+    """(15.2, 17.2) -> '15+200 to 17+200'. Chainage is no longer derived from
+    the geojson labels -- callers pass the flight's start/end chainage
+    (e.g. from Video_final_list.csv's Start_Chg/End_Chg columns) directly.
+    Returns '' if either value is missing/unparseable."""
+    if start_km is None or end_km is None:
+        return ""
+    try:
+        return f"{format_chainage(float(start_km))} to {format_chainage(float(end_km))}"
+    except (TypeError, ValueError):
+        return ""
+
+
+def title_lines_for(start_twn, end_twn):
+    """Per-video intro title, e.g. start_twn="Kharagpur", end_twn="Dankuni" ->
+    ["DFC East West Corridor", "Kharagpur Dankuni Section",
+    "Alignment Video Walkthrough"] -- same 3-line template as
+    INTRO_TITLE_LINES, with the corridor/section name's middle line built
+    from this video's own start/end town instead of the fixed constant.
+    Falls back to INTRO_TITLE_LINES unchanged if either town is blank."""
+    start_twn, end_twn = (start_twn or "").strip(), (end_twn or "").strip()
+    if not start_twn or not end_twn:
+        return INTRO_TITLE_LINES
+    return ["DFC East West Corridor", f"{start_twn} {end_twn} Section", "Alignment Video Walkthrough"]
 
 
 # --------------------------------------------------------------------------
@@ -699,12 +1134,18 @@ def _outlined_text(draw, xy, text, font, fill=(255, 255, 255, 255), outline=(0, 
     draw.text(xy, text, font=font, fill=fill, stroke_width=outline_w, stroke_fill=outline)
 
 
-def build_intro_overlay(width, height, chainage_text, date_text=INTRO_DATE_TEXT):
+def build_intro_overlay(width, height, chainage_text, date_text=INTRO_DATE_TEXT, title_lines=None):
     """RGBA overlay: 50%-opacity black backdrop everywhere, fully opaque
     aarvee/DFCCIL logos and outlined white title/chainage/date text on top.
     Alpha-compositing this over a frame dims the video to a 50/50 black
     blend behind the card without hiding it outright. Returns (bgr, alpha)
-    -- alpha is (H, W, 1) in 0..1, ready for `frame*(1-a) + bgr*a`."""
+    -- alpha is (H, W, 1) in 0..1, ready for `frame*(1-a) + bgr*a`.
+
+    title_lines: overrides INTRO_TITLE_LINES (the corridor/section title,
+    e.g. the middle line naming this video's own start/end town) -- defaults
+    to the module-wide constant when not given."""
+    if title_lines is None:
+        title_lines = INTRO_TITLE_LINES
     overlay = Image.new("RGBA", (width, height), (0, 0, 0, 128))
     draw = ImageDraw.Draw(overlay)
 
@@ -722,11 +1163,11 @@ def build_intro_overlay(width, height, chainage_text, date_text=INTRO_DATE_TEXT)
 
     line_gap = round(height * 0.065)
     y0 = round(height * 0.33)
-    for i, line in enumerate(INTRO_TITLE_LINES):
+    for i, line in enumerate(title_lines):
         centered(line, title_font, y0 + i * line_gap)
     if chainage_text:
         centered(f"Chainage : {chainage_text}", chainage_font,
-                 y0 + len(INTRO_TITLE_LINES) * line_gap + round(height * 0.02))
+                 y0 + len(title_lines) * line_gap + round(height * 0.02))
 
     _outlined_text(draw, (margin_x, height - round(height * 0.07)), date_text, chainage_font, outline_w=2)
 
@@ -748,7 +1189,8 @@ def composite_intro(canvas, frame_idx, fps, overlay_bgr, alpha):
 # Position-only fallback (no gimbal orientation in the SRT)
 # --------------------------------------------------------------------------
 
-def render_position_only(video_path, srt_records, output_path, output_height=OUTPUT_HEIGHT, max_duration_s=None, log=print):
+def render_position_only(video_path, srt_records, output_path, output_height=OUTPUT_HEIGHT,
+                         max_duration_s=None, chainage_text="", title_lines=None, log=print):
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise RuntimeError(f"Could not open video: {video_path}")
@@ -769,7 +1211,7 @@ def render_position_only(video_path, srt_records, output_path, output_height=OUT
     if output_height and output_height != height:
         out_w, out_h = round(width * output_height / height), output_height
 
-    intro_overlay_bgr, intro_alpha = build_intro_overlay(width, height, chainage_text_for(srt_records))
+    intro_overlay_bgr, intro_alpha = build_intro_overlay(width, height, chainage_text, title_lines=title_lines)
 
     fourcc, codec_name = _get_video_writer_codec(log)
     log(f"Using codec: {codec_name}")
@@ -804,7 +1246,8 @@ def render_position_only(video_path, srt_records, output_path, output_height=OUT
 
 def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0),
                   correction_by_frame=None,
-                  output_height=OUTPUT_HEIGHT, use_dem=USE_DEM, max_duration_s=None, log=print):
+                  output_height=OUTPUT_HEIGHT, use_dem=USE_DEM, max_duration_s=None,
+                  chainage_text="", title_lines=None, log=print):
     """Renders the complete overlay video with the given constant 6-DOF pose
     correction applied to every frame, and the same intro title card (see
     build_intro_overlay) composited over the first INTRO_SECONDS of every
@@ -817,6 +1260,14 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
     e.g. a linear interpolation between several keyframes' own solved
     corrections, for a smoothly-varying pose fix across the video rather than
     one bulk shift. `correction` is ignored entirely when this is set.
+
+    chainage_text: e.g. "15+200 to 17+200", shown on the intro card. No
+    longer derived from the geojson labels -- pass chainage_text_from(...)
+    with the flight's own start/end chainage (e.g. from Video_final_list.csv's
+    Start_Chg/End_Chg columns). Omitted entirely from the card if blank.
+
+    title_lines: overrides the intro card's title (see build_intro_overlay);
+    defaults to INTRO_TITLE_LINES when not given.
 
     max_duration_s: if set, only renders the first N seconds (for testing)."""
     log(f"Parsing SRT: {srt_path}")
@@ -832,7 +1283,8 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
     if not has_orientation(srt_records):
         log("  This SRT has no gimbal yaw/pitch/roll -- position-only telemetry. "
             "Chainage/RoW overlay skipped for this video.")
-        render_position_only(video_path, srt_records, output_path, output_height, log)
+        render_position_only(video_path, srt_records, output_path, output_height,
+                             chainage_text=chainage_text, title_lines=title_lines, log=log)
         return
 
     if SMOOTH_WINDOW > 1:
@@ -857,14 +1309,15 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
                 r['abs_alt'] += du; r['rel_alt'] += du
 
     log("Loading overlay geometry...")
-    lines, labels, line_colors = load_geometry_sources()
+    lines, labels, line_colors, glyph_fill_polygons = load_geometry_sources()
     log(f"  {len(lines)} polylines, {len(labels)} named waypoints")
     # NOTE: the production script also has a WORLD-space anchor shift for
     # "structure" (bridge) labels, and a sort-by-position stacking pass to
     # keep nearby bridge boxes from overlapping. Both only ever apply to a
     # separately-tagged --bridge layer, which this dashboard's CONFIG never
-    # uses -- every label here (including STRUCTURE_LABELS_PATH) renders as
-    # plain floating text, so neither step is reachable and both are dropped.
+    # uses -- every label here renders as plain floating text (multi-line for
+    # BRIDGES_POINTS_PATH, single-line for MASTER_POINTS_PATH -- see
+    # load_geometry_sources), so neither step is reachable and both are dropped.
 
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
@@ -889,7 +1342,7 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
     fourcc, codec_name = _get_video_writer_codec(log)
     log(f"Using codec: {codec_name}")
     out = cv2.VideoWriter(str(output_path), fourcc, fps, (out_w, out_h))
-    intro_overlay_bgr, intro_alpha = build_intro_overlay(width, height, chainage_text_for(srt_records))
+    intro_overlay_bgr, intro_alpha = build_intro_overlay(width, height, chainage_text, title_lines=title_lines)
 
     s_lon1, s_lat1, s_lon2, s_lat2, s_line = build_segment_index(lines)
 
@@ -906,12 +1359,34 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
     keep = ((np.maximum(s_lat1, s_lat2) >= lat_min) & (np.minimum(s_lat1, s_lat2) <= lat_max) &
             (np.maximum(s_lon1, s_lon2) >= lon_min) & (np.minimum(s_lon1, s_lon2) <= lon_max))
     s_lon1, s_lat1, s_lon2, s_lat2, s_line = (a[keep] for a in (s_lon1, s_lat1, s_lon2, s_lat2, s_line))
-    labels = [(n, lo, la) for n, lo, la in labels if lon_min <= lo <= lon_max and lat_min <= la <= lat_max]
-    log(f"Auto-crop to flight area: kept {len(s_lon1)} segments, {len(labels)} labels")
+    labels = [(n, lo, la, ml) for n, lo, la, ml in labels
+              if lon_min <= lo <= lon_max and lat_min <= la <= lat_max]
+
+    def glyph_bbox_overlaps_flight(rings):
+        lons = [lo for ring in rings for lo, la in ring]
+        lats = [la for ring in rings for lo, la in ring]
+        return (max(lons) >= lon_min and min(lons) <= lon_max and
+                max(lats) >= lat_min and min(lats) <= lat_max)
+
+    glyph_fill_polygons = [g for g in glyph_fill_polygons if glyph_bbox_overlaps_flight(g)]
+    log(f"Auto-crop to flight area: kept {len(s_lon1)} segments, {len(labels)} labels, "
+        f"{len(glyph_fill_polygons)} name glyph(s)")
+
+    # Structure labels sit next to the red centerline/structures layer, so
+    # side-detection (see label_point_side) is checked against THAT layer's
+    # segments specifically, not every layer -- a per-segment mask into the
+    # (already auto-cropped) s_line array, resolved once here since
+    # line_colors doesn't change per-frame.
+    red_bgr = tuple(int(x) for x in BRIDGES_LINE_COLOR_BGR_STR.split(","))
+    s_is_red_line = np.array([line_colors[lid] == red_bgr for lid in s_line], dtype=bool)
+
+    dst_names_fill_color = tuple(int(x) for x in DST_NAMES_FILL_COLOR_BGR_STR.split(","))
+    dst_names_outline_color = tuple(int(x) for x in DST_NAMES_COLOR_BGR_STR.split(","))
 
     s_elev1 = s_elev2 = label_elev = None
     if use_dem and len(s_lon1):
-        coords = (list(zip(s_lat1, s_lon1)) + list(zip(s_lat2, s_lon2)) + [(la, lo) for _, lo, la in labels])
+        coords = (list(zip(s_lat1, s_lon1)) + list(zip(s_lat2, s_lon2)) +
+                  [(la, lo) for _, lo, la, _ in labels])
         log(f"Looking up DEM elevations for {len(coords)} vertices...")
         coords.append((float(trk_lats[0]), float(trk_lons[0])))
         try:
@@ -928,11 +1403,17 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
             datum_shift = takeoff_elev - elev_of(float(trk_lats[0]), float(trk_lons[0]))
             s_elev1 = np.array([elev_of(la, lo) for la, lo in zip(s_lat1, s_lon1)]) + datum_shift
             s_elev2 = np.array([elev_of(la, lo) for la, lo in zip(s_lat2, s_lon2)]) + datum_shift
-            label_elev = [elev_of(la, lo) + datum_shift for _, lo, la in labels]
+            label_elev = [elev_of(la, lo) + datum_shift for _, lo, la, _ in labels]
             log(f"  DEM datum shift (DJI abs_alt vs SRTM): {datum_shift:+.1f} m")
         except Exception as e:
             log(f"  WARNING: DEM lookup failed ({e}); falling back to flat plane at takeoff elevation")
             s_elev1 = s_elev2 = label_elev = None
+
+    # Each label's left/right side is decided ONCE, from the first frame it
+    # becomes visible in (rather than re-checked every frame) -- populated
+    # lazily below as each label is first encountered, then reused for every
+    # later frame it still appears in. Keyed by label index j.
+    label_side_cache = {}
 
     frame_idx, processed = 0, 0
     while frame_idx < max_frames:
@@ -962,18 +1443,40 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
             up2 = s_elev2 + TERRAIN_OFFSET_M - drone['abs_alt']
         frame_rect = (0, 0, width, height)
 
-        for i in np.nonzero(seg_dist <= MAX_DISTANCE_M)[0]:
-            z1 = up1[i] if s_elev1 is not None else up
-            z2 = up2[i] if s_elev1 is not None else up
-            seg = project_segment(cam, np.array([e1[i], n1[i], z1]), np.array([e2[i], n2[i], z2]))
-            if seg is None:
-                continue
-            (x1, y1), (x2, y2) = seg
-            inside, pt1, pt2 = cv2.clipLine(frame_rect, (int(round(x1)), int(round(y1))), (int(round(x2)), int(round(y2))))
-            if inside:
-                cv2.line(canvas, pt1, pt2, line_colors[int(s_line[i])], LINE_THICKNESS, cv2.LINE_AA)
+        near_idx = np.nonzero(seg_dist <= MAX_DISTANCE_M)[0]
+        # Visible red-centerline segments' screen coords this frame, for
+        # per-label side detection below -- labels overlap THIS layer in
+        # practice, so side is checked against it specifically, not every
+        # layer. Empty by default; filled in below only if any exist.
+        red_px1 = red_py1 = red_px2 = red_py2 = np.empty(0)
+        if len(near_idx):
+            if s_elev1 is not None:
+                z1_arr, z2_arr = up1[near_idx], up2[near_idx]
+            else:
+                z1_arr = z2_arr = np.full(len(near_idx), up)
+            P1 = np.stack([e1[near_idx], n1[near_idx], z1_arr], axis=1)
+            P2 = np.stack([e2[near_idx], n2[near_idx], z2_arr], axis=1)
+            visible, px1, py1, px2, py2 = project_segments_batch(cam, P1, P2)
+            vis_idx = np.nonzero(visible)[0]
+            # Only rint/cast the visible subset -- invisible rows can carry
+            # inf/nan (division by a near-zero clipped z), which errors on
+            # cast to int; the scalar version never computed pixels for them
+            # at all, so this preserves that behavior instead of just
+            # silencing the warning.
+            px1r = np.rint(px1[vis_idx]).astype(np.int32)
+            py1r = np.rint(py1[vis_idx]).astype(np.int32)
+            px2r = np.rint(px2[vis_idx]).astype(np.int32)
+            py2r = np.rint(py2[vis_idx]).astype(np.int32)
+            for k, i in enumerate(vis_idx):
+                inside, pt1, pt2 = cv2.clipLine(frame_rect, (int(px1r[k]), int(py1r[k])), (int(px2r[k]), int(py2r[k])))
+                if inside:
+                    cv2.line(canvas, pt1, pt2, line_colors[int(s_line[near_idx[i]])], LINE_THICKNESS, cv2.LINE_AA)
 
-        for j, (name, lon, lat) in enumerate(labels):
+            red_mask = s_is_red_line[near_idx[vis_idx]]
+            red_px1, red_py1 = px1[vis_idx][red_mask], py1[vis_idx][red_mask]
+            red_px2, red_py2 = px2[vis_idx][red_mask], py2[vis_idx][red_mask]
+
+        for j, (name, lon, lat, multi_line) in enumerate(labels):
             if haversine(drone['lat'], drone['lon'], lat, lon) > LABEL_MAX_DISTANCE_M:
                 continue
             ground = (label_elev[j] + TERRAIN_OFFSET_M if label_elev is not None else terrain_elev)
@@ -983,11 +1486,17 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
             x, y = result
             px = int(x + LABEL_PULL_TO_CENTER * (width / 2.0 - x))
             py = int(y + LABEL_PULL_TO_CENTER * (height / 2.0 - y))
-            lx, ly = px + 8, py - LABEL_POINT_GAP_PX
+            if j not in label_side_cache:
+                label_side_cache[j] = label_point_side(px, py, red_px1, red_py1, red_px2, red_py2)
+            label_on_right = label_side_cache[j]
+            lx, ly = px + LABEL_HORIZONTAL_GAP_PX, py - LABEL_POINT_GAP_PX
             if 0 <= px <= width and 0 <= py <= height:
                 draw_point_marker(canvas, px, py)
             if 0 <= lx <= width and 0 <= ly <= height:
-                draw_label(canvas, name, lx, ly, width, height)
+                draw_label(canvas, name, lx, ly, width, height, label_on_right=label_on_right, multi_line=multi_line)
+
+        draw_glyph_fills(canvas, drone, glyph_fill_polygons, terrain_elev, width, height, SENSOR_WIDTH_MM,
+                         dst_names_fill_color, DST_NAMES_FILL_ALPHA, dst_names_outline_color)
 
         draw_disclaimer(canvas, width, height)
         draw_legend(canvas, width, height)

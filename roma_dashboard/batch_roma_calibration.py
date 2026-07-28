@@ -1,7 +1,7 @@
 """
 Batch RoMa calibration + render across every loadable video in
-final_list_draft.csv (the single project-wide video list -- via
-shared/roma_csv_rows.py).
+final_list_2000km_with_chainage.csv (the single project-wide video list --
+via shared/roma_csv_rows.py).
 
 BATCH pipeline, GPU and CPU on genuinely separate threads so GPU calibration
 NEVER waits on CPU rendering -- only the reverse (a new render batch waits
@@ -38,13 +38,14 @@ render_one.py's --cv-threads) so a batch's concurrent renders don't each try
 to claim every core for their (mostly unhelpful, given the per-frame ops
 here are lightweight) internal parallelism and thrash each other.
 
-Resumable: skips any video whose `rendered` column in final_list_draft.csv
-already says "rendered" -- set ONLY after that video's render subprocess
-exits with code 0 (see _reap_finished), never from the output .mp4 merely
-existing (a killed-mid-render process can leave a truncated-but-existing
-file behind). So an interrupted batch always picks back up on exactly the
-videos that were left unrendered or half-rendered, overwriting any
-incomplete leftover file. Pass --force to redo everything regardless.
+Resumable: skips any video whose `rendered` column in
+final_list_2000km_with_chainage.csv already says "rendered" -- set ONLY
+after that video's render subprocess exits with code 0 (see _reap_finished),
+never from the output .mp4 merely existing (a killed-mid-render process can
+leave a truncated-but-existing file behind). So an interrupted batch always
+picks back up on exactly the videos that were left unrendered or
+half-rendered, overwriting any incomplete leftover file. Pass --force to
+redo everything regardless.
 
 Usage:
   python batch_roma_calibration.py --batch-size 16
@@ -55,24 +56,40 @@ Usage:
 import argparse
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import torch
 
 APP_DIR = Path(__file__).parent
+PROJECT_ROOT = APP_DIR.parent
 sys.path.insert(0, str(APP_DIR))
-sys.path.insert(0, str(APP_DIR.parent / "shared"))
+sys.path.insert(0, str(PROJECT_ROOT / "shared"))
 
 import calibration as cal  # noqa: E402
 import roma_csv_rows as csv_rows  # noqa: E402
 import render_averaged_calibration as rac  # noqa: E402
 import render_core as rc  # noqa: E402
 
-RENDERED_DIR = APP_DIR / "rendered"
+# Top-level output folder for this batch pipeline's rendered videos + logs --
+# lives at the project root (not inside roma_dashboard/) so it's visible
+# alongside the other top-level project folders.
+RENDERED_DIR = PROJECT_ROOT / "batch_render"
+
+# DJI_0001 style (no embedded timestamp) → skip RoMa, use zero corrections.
+# DJI_20260624160303_0001 style (14-digit timestamp) → full RoMa calibration.
+_SHORT_NAME_RE = re.compile(r'^DJI_\d{1,4}$', re.IGNORECASE)
+
+
+def _is_short_name(name):
+    """Returns True for bare sequence-number filenames like DJI_0001 that have
+    no embedded timestamp and should bypass RoMa calibration."""
+    return bool(_SHORT_NAME_RE.match(Path(name).stem))
 
 
 def already_done(row):
@@ -83,7 +100,7 @@ def already_done(row):
 
 
 def start_render(video_path, srt_path, output_path, correction_tuple, use_dem, max_duration_s,
-                 chainage_text, cv_threads, log_path):
+                 chainage_text, title_lines, cv_threads, log_path):
     cmd = [sys.executable, str(APP_DIR / "render_one.py"),
            "--video", str(video_path), "--srt", str(srt_path), "--output", str(output_path),
            "--correction", *[str(c) for c in correction_tuple]]
@@ -93,6 +110,9 @@ def start_render(video_path, srt_path, output_path, correction_tuple, use_dem, m
         cmd += ["--max-duration-s", str(max_duration_s)]
     if chainage_text:
         cmd += ["--chainage-text", chainage_text]
+    if title_lines:
+        for line in title_lines:
+            cmd += ["--title-line", line]
     if cv_threads:
         cmd += ["--cv-threads", str(cv_threads)]
     log_file = open(log_path, 'w', encoding='utf-8')
@@ -102,8 +122,8 @@ def start_render(video_path, srt_path, output_path, correction_tuple, use_dem, m
 
 def _reap_finished(pending, log):
     """Polls all pending processes once, removing+logging any that have
-    completed. Marks `rendered` in final_list_draft.csv ONLY on exit code 0
-    -- this is the single point in the whole pipeline where a render's
+    completed. Marks `rendered` in final_list_2000km_with_chainage.csv ONLY
+    on exit code 0 -- this is the single point in the whole pipeline where a render's
     actual success/failure becomes known, so it's the only place this
     should be written (never on subprocess launch, never from the output
     file merely existing). Returns how many were reaped this pass."""
@@ -136,7 +156,7 @@ def run_calibration_only(todo, args, device, log):
     render subprocesses, no threading -- there's nothing to render yet (the
     final geojsons aren't ready), so none of the batch/overlap machinery in
     main()'s normal path is relevant here. Every result is saved to
-    roma_calibration_results.csv (with calibrated="calibrated") as it
+    roma_calibration_results_test.csv (with calibrated="calibrated") as it
     completes; later, once geojsons are ready, a separate batch-render run
     reads those saved corrections back out and renders everything at once."""
     results = rac.load_results()  # {Name -> row}; resume check uses the explicit `calibrated` column
@@ -147,6 +167,16 @@ def run_calibration_only(todo, args, device, log):
         if not args.force and rac.row_calibrated(name, results):
             log(f"\n[{name}] already calibrated -- skipping (--force to redo)")
             n_skipped += 1
+            continue
+
+        if _is_short_name(name):
+            log(f"\n[{name}] short DJI name (no timestamp) -- skipping RoMa, saving zero correction")
+            correction = {k: 0.0 for k in rac.CORRECTION_LABELS}
+            active = list(rac.CORRECTION_LABELS)
+            meta = {"n_keyframes": 0, "tie_points": 0, "sane_angle_deg": args.sane_angle_deg,
+                    "sane_pos_m": args.sane_pos_m, "n_ok": 0, "n_sane": 0}
+            rac.save_result_row(name, correction, active, meta)
+            n_calibrated += 1
             continue
 
         log(f"\n=== [{i}] Calibrating {name} (device={device}) ===")
@@ -182,6 +212,11 @@ def main():
     parser.add_argument('--max-duration-s', type=float, default=None, help='cap render length (test mode)')
     parser.add_argument('--force', action='store_true', help='recalibrate/re-render even if already done')
     parser.add_argument('--limit', type=int, default=None, help='cap how many videos to process (test mode)')
+    parser.add_argument('--name', default=None,
+                         help='render/calibrate only the single row whose `stem` column matches this '
+                              '(e.g. DJI_20260523090620_0001), instead of the whole CSV. Combine with '
+                              '--use-saved-calibration-only for a one-video "render from saved RoMa '
+                              'result" run. --batch-size still applies but is irrelevant at n=1.')
     parser.add_argument('--batch-size', type=int, default=None,
                          help='videos per batch, e.g. 16/24/32 -- GPU calibrates a whole batch '
                               'sequentially, then that batch renders together on CPU (up to '
@@ -192,18 +227,45 @@ def main():
                          help='skip RoMa entirely and render every video with an all-zero correction -- '
                               'for testing the render/concurrency pipeline itself without paying for '
                               'RoMa matching+PnP on every video')
+    parser.add_argument('--use-saved-calibration-only', action='store_true',
+                         help='skip RoMa entirely (no GPU calibration is run at all, unlike '
+                              '--skip-calibration which still renders with a zero correction) -- only '
+                              'render videos that already have a saved row in roma_calibration_results_test.csv '
+                              '(e.g. produced by a separate calibration run). Any video with no saved '
+                              'row is marked render_status=aborted in final_list_2000km_with_chainage.csv '
+                              'and skipped (not rendered), then the batch moves on to the next video -- '
+                              'it does NOT stop the whole run. Use this when RoMa calibration for this '
+                              'batch is being run separately/beforehand.')
     parser.add_argument('--skip-render', action='store_true',
-                         help='calibrate every video and save to roma_calibration_results.csv only -- '
+                         help='calibrate every video and save to roma_calibration_results_test.csv only -- '
                               'no rendering at all, no batching/threading, --batch-size ignored. Use '
                               'this now (final geojsons not ready yet); apply the saved corrections '
                               'and batch-render everything later once they are.')
     args = parser.parse_args()
     if not args.skip_render and args.batch_size is None:
         parser.error('--batch-size is required unless --skip-render is set')
+    if args.use_saved_calibration_only and args.skip_calibration:
+        parser.error('--use-saved-calibration-only and --skip-calibration are mutually exclusive')
+    if args.use_saved_calibration_only and args.skip_render:
+        parser.error('--use-saved-calibration-only has nothing to do when --skip-render is set '
+                      '(there is no rendering to skip calibration for)')
+
+    RENDERED_DIR.mkdir(parents=True, exist_ok=True)
+    batch_log_path = RENDERED_DIR / f"batch_run_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+    batch_log_file = open(batch_log_path, 'w', encoding='utf-8')
 
     def log(msg):
         print(msg, flush=True)
+        print(msg, file=batch_log_file, flush=True)
 
+    log(f"Logging this run to {batch_log_path}")
+    try:
+        _main(args, log)
+    finally:
+        batch_log_file.close()
+
+
+def _main(args, log):
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     log(f"RoMa calibration device: {device}" + ("  (no GPU detected, using CPU)" if device == 'cpu' else ""))
     assert cal.DEVICE == device  # calibration.py auto-detects the same way; sanity-check they agree
@@ -211,21 +273,54 @@ def main():
     rows = csv_rows.load_rows()
     todo = [(i, r) for i, r in enumerate(rows) if csv_rows.row_loadable(r)]
     log(f"{len(todo)}/{len(rows)} rows in {csv_rows.CSV_PATH.name} have both a video and a resolvable SRT.")
-    if args.limit:
+    if args.name:
+        todo = [(i, r) for i, r in todo if r['Name'] == args.name]
+        if not todo:
+            raise SystemExit(f"{args.name!r} not found among loadable rows in {csv_rows.CSV_PATH.name}")
+    elif args.limit:
         todo = todo[:args.limit]
 
     if args.skip_render:
         run_calibration_only(todo, args, device, log)
         return
 
+    if args.use_saved_calibration_only:
+        # Every video's calibrated/not-calibrated status is already fully
+        # known up front (roma_calibration_results_test.csv isn't being
+        # written by anything else while this runs) -- so filter down to
+        # just the renderable ones BEFORE chunking into batches, instead of
+        # discovering the gaps one batch at a time. This is what lets each
+        # batch of --batch-size actually contain that many real renders
+        # (e.g. 105 renderable videos -> batches of 50/50/5, all cores busy
+        # in the first two, instead of naively chunking the original
+        # (uncalibrated-inclusive) list into 50/50/50/50 where each chunk
+        # might only have 20-30 renderable videos in it and the rest of the
+        # batch's cores/slots sit unused).
+        results = rac.load_results()
+        renderable, aborted = [], []
+        for i, row in todo:
+            name = row['Name']
+            if already_done(row) or rac.row_calibrated(name, results):
+                renderable.append((i, row))
+            else:
+                aborted.append((i, row))
+        for i, row in aborted:
+            name = row['Name']
+            log(f"[{name}] no saved calibration in {rac.RESULTS_CSV.name} -- aborted "
+                f"(marked render_status=aborted in {csv_rows.CSV_PATH.name})")
+            csv_rows.mark_skipped(name, "aborted")
+        log(f"{len(renderable)}/{len(todo)} videos have a saved calibration and will be rendered; "
+            f"{len(aborted)} aborted (no saved calibration).")
+        todo = renderable
+
     cpu_count = os.cpu_count() or 1
     cv_threads_per_render = max(1, cpu_count // max(1, args.batch_size))
     log(f"Batch size: {args.batch_size}  |  each render capped at {cv_threads_per_render} "
         f"OpenCV threads (of {cpu_count} cores total).")
 
-    RENDERED_DIR.mkdir(parents=True, exist_ok=True)
     batches = [todo[b:b + args.batch_size] for b in range(0, len(todo), args.batch_size)]
-    log(f"{len(todo)} videos in {len(batches)} batch(es) of up to {args.batch_size}.")
+    log(f"{len(todo)} videos in {len(batches)} batch(es) of up to {args.batch_size} "
+        f"(last batch may be smaller).")
 
     counters = {'calibrated': 0, 'skipped': 0, 'failed': 0}
     counters_lock = threading.Lock()
@@ -262,7 +357,29 @@ def main():
                     calibrated_this_batch.append((row, correction))
                     continue
 
-                if args.skip_calibration:
+                if args.use_saved_calibration_only:
+                    # RoMa calibration is being run separately for this
+                    # batch -- never call it from here. A video with no
+                    # saved row (checked just above) simply has nothing to
+                    # render with -- mark it "aborted" in the CSV as a
+                    # permanent record and move on to the next video, rather
+                    # than stopping the whole batch over one missing entry.
+                    log(f"\n[{name}] no saved calibration in {rac.RESULTS_CSV.name} and "
+                        f"--use-saved-calibration-only is set -- aborted (marked "
+                        f"render_status=aborted in {csv_rows.CSV_PATH.name}), moving to next video")
+                    csv_rows.mark_skipped(name, "aborted")
+                    with counters_lock:
+                        counters['skipped'] += 1
+                    continue
+
+                if _is_short_name(name):
+                    log(f"\n=== [{i}] {name}: short DJI name (no timestamp) -- skipping RoMa, "
+                        f"using zero correction ===")
+                    correction = {k: 0.0 for k in rac.CORRECTION_LABELS}
+                    active = list(rac.CORRECTION_LABELS)
+                    meta = {"n_keyframes": 0, "tie_points": 0, "sane_angle_deg": args.sane_angle_deg,
+                            "sane_pos_m": args.sane_pos_m, "n_ok": 0, "n_sane": 0}
+                elif args.skip_calibration:
                     log(f"\n=== [{i}] {name}: --skip-calibration, using all-zero correction ===")
                     correction = {k: 0.0 for k in rac.CORRECTION_LABELS}
                     active = list(rac.CORRECTION_LABELS)
@@ -319,12 +436,13 @@ def main():
             video_path = Path(row['FullName'])
             srt_path = csv_rows.resolve_srt(row)
             correction_tuple = tuple(correction[k] for k in rac.CORRECTION_LABELS)
-            chainage_text = rc.chainage_text_from(row.get('starting_chainage'), row.get('ending_chainage'))
+            chainage_text = rc.chainage_text_from(row.get('start_chg'), row.get('end_chg'))
+            title_lines = rc.title_lines_for(row.get('start_twn'), row.get('end_twn'))
             out_path = RENDERED_DIR / f"{rac.output_stem_for(row)}.mp4"
             log_path = RENDERED_DIR / f"{Path(name).stem}_render_log.txt"
             proc, log_file = start_render(video_path, srt_path, out_path, correction_tuple,
                                            args.use_dem, args.max_duration_s, chainage_text,
-                                           cv_threads_per_render, log_path)
+                                           title_lines, cv_threads_per_render, log_path)
             this_batch_pending.append((proc, log_file, name, out_path))
         log(f"[batch {batch_num + 1}] all {len(this_batch_pending)} render(s) launched")
 

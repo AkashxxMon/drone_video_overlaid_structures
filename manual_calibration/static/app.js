@@ -94,6 +94,11 @@ function updateGenerateButtonVisibility() {
   $("btnGenerate").style.display = allDone ? "" : "none";
 }
 
+function formatOffsets(offsets) {
+  if (!offsets) return "--";
+  return OFFSET_KEYS.map((k) => (+offsets[k] || 0).toFixed(2)).join(" / ");
+}
+
 function renderRowsTable() {
   const tb = $("rowsTable").querySelector("tbody");
   tb.innerHTML = "";
@@ -104,7 +109,8 @@ function renderRowsTable() {
       `<td>${r.index}</td><td>${r.name}</td>` +
       `<td class="${r.video_exists ? "row-ok" : "row-bad"}">${r.video_exists ? "OK" : "missing"}</td>` +
       `<td class="${r.srt_found ? "row-ok" : "row-bad"}">${r.srt_found ? "OK" : "missing"}</td>` +
-      `<td class="${r.has_offsets ? "row-ok" : "row-muted"}">${r.has_offsets ? "saved" : "--"}</td>`;
+      `<td class="${r.has_offsets ? "row-ok" : "row-muted"}" title="yaw/pitch/roll/east/north/up">` +
+        `${formatOffsets(r.offsets)}</td>`;
     tr.addEventListener("click", () => loadRow(r.index));
     tb.appendChild(tr);
   });
@@ -382,4 +388,72 @@ async function pollGeneration() {
   if (st.running) setTimeout(pollGeneration, 2500);
 }
 
-boot();
+/* ---------------- draggable panel resizers ----------------
+ * Each handle sits between two flex siblings sharing a common parent.
+ * Dragging sets an explicit pixel flex-basis on `target` (growing right/down
+ * shrinks it if `invert` is set -- used when the handle is on the LEADING
+ * edge of the panel it's meant to control, e.g. the Generation panel is
+ * flex 0 0 Npx but its handle is on its LEFT, so dragging right should
+ * shrink it, not grow it).
+ */
+function initResizer(handleId, targetId, axis, invert, onResize) {
+  const handle = $(handleId), target = $(targetId);
+  if (!handle || !target) return;
+  let dragging = false, startPos = 0, startSize = 0;
+
+  const minSize = 80;
+
+  handle.addEventListener("mousedown", (e) => {
+    dragging = true;
+    startPos = axis === "x" ? e.clientX : e.clientY;
+    startSize = axis === "x" ? target.getBoundingClientRect().width : target.getBoundingClientRect().height;
+    handle.classList.add("resizing");
+    document.body.style.userSelect = "none";
+    console.log(`[resizer:${handleId}] mousedown startPos=${startPos} startSize=${startSize}`);
+    e.preventDefault();
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const pos = axis === "x" ? e.clientX : e.clientY;
+    let delta = pos - startPos;
+    if (invert) delta = -delta;
+    const size = Math.max(minSize, startSize + delta);
+    target.style.flex = `0 0 ${size}px`;
+    console.log(`[resizer:${handleId}] mousemove pos=${pos} delta=${delta} size=${size} ` +
+                `actualHeight=${target.getBoundingClientRect().height} actualWidth=${target.getBoundingClientRect().width}`);
+    if (onResize) onResize();
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove("resizing");
+    document.body.style.userSelect = "";
+    if (onResize) onResize();
+  });
+}
+
+function initResizers() {
+  // videoPane <-> mapPane: handle controls videoPane's width directly
+  // (handle is on videoPane's trailing/right edge). The canvas re-sizes
+  // itself via its own ResizeObserver; Leaflet's map does not auto-detect
+  // container resizes, so it needs an explicit invalidateSize() call.
+  initResizer("mainResizer", "videoPane", "x", false, () => { if (map) map.invalidateSize(); });
+
+  // rowListWrap <-> resultWrap: resultWrap is flex:0 0 Npx with its handle
+  // on its LEADING/left edge, so dragging right (positive delta) should
+  // shrink it, not grow it -- invert=true.
+  initResizer("footerColResizer", "resultWrap", "x", true);
+
+  // main <-> footer (overall height): handle sits on footer's TOP edge.
+  // footer is flex:0 0 Npx; dragging the handle DOWN moves that top edge
+  // down, which shrinks footer's remaining height (and grows main by the
+  // same amount) -- so footer's size tracks the NEGATIVE of the drag delta.
+  initResizer("footerResizer", "footer", "y", true, () => {
+    window.dispatchEvent(new Event("resize"));
+    if (map) map.invalidateSize();
+  });
+}
+
+boot().then(initResizers);

@@ -51,25 +51,19 @@ def main(max_duration_s=None, output_dir=None):
         if not csv_rows.row_has_offsets(row):
             print("  NOTE: no saved offsets for this row -- rendering with raw (uncorrected) telemetry")
 
+        chainage_text = render_core.chainage_text_from(row.get("start_chg"), row.get("end_chg"))
+        title_lines = render_core.title_lines_for(row.get("start_twn"), row.get("end_twn"))
+
         suffix = "_test_clip" if max_duration_s else "_overlaid_1080p"
         output = render_core.get_output_path(video_path, suffix=suffix, output_base_dir=output_dir)
         try:
-            render_core.render_video(video_path, srt_path, output, correction, max_duration_s=max_duration_s, log=print)
+            render_core.render_video(video_path, srt_path, output, correction, max_duration_s=max_duration_s,
+                                     chainage_text=chainage_text, title_lines=title_lines, log=print)
 
-            # Mark as rendered only for full videos (not test clips)
+            # Mark as rendered only for full videos (not test clips) -- CSV's
+            # own start_chg/end_chg/start_twn/end_twn are authoritative
+            # source data, never recomputed/overwritten here.
             if not max_duration_s:
-                # Calculate chainage range
-                srt_records = render_core.parse_srt(str(srt_path))
-                chainage_range = render_core.flight_chainage_range(srt_records)
-                if chainage_range:
-                    start_km, end_km = chainage_range
-                    row["starting_chainage"] = render_core.format_chainage(start_km)
-                    row["ending_chainage"] = render_core.format_chainage(end_km)
-                    print(f"  Chainage: {row['starting_chainage']} to {row['ending_chainage']}")
-                else:
-                    row["starting_chainage"] = ""
-                    row["ending_chainage"] = ""
-
                 row["render_status"] = "rendered"
                 csv_rows.save_rows(rows)
                 print(f"  ✓ Marked as rendered in CSV")

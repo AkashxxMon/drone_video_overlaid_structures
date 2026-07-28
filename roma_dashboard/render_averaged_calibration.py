@@ -11,15 +11,15 @@ General, reusable CLI pipeline consolidating everything built this session:
   3. Aggregate the gated keyframes' included parameters by MEDIAN (robust to
      the outlier/mirror-flip keyframes seen throughout this project) into one
      constant correction for the whole video.
-  4. Save the result to roma_dashboard/roma_calibration_results.csv (same
-     file/schema the dashboard's Save button writes).
+  4. Save the result to roma_dashboard/roma_calibration_results_test.csv
+     (same file/schema the dashboard's Save button writes).
   5. Render the video with that single constant correction via
      render_core.render_video() -- the real production GeoJSON overlay.
 
-Usage (--name is the `stem` column in final_list_draft.csv, e.g.
-"DJI_20260602155646_0001" -- NOT the video filename; final_list_draft.csv's
-stem does not include the file extension or, in some rows, the trailing
-"_V" the actual .MP4/.SRT filenames have):
+Usage (--name is the `stem` column in final_list_2000km_with_chainage.csv,
+e.g. "DJI_20260602155646_0001" -- NOT the video filename; that column does
+not include the file extension or, in some rows, the trailing "_V" the
+actual .MP4/.SRT filenames have):
   python render_averaged_calibration.py --name DJI_20260602155646_0001
   python render_averaged_calibration.py --name <stem> --exclude roll,east,north \\
       --n-keyframes 13 --tie-points 2000 --sane-angle-deg 20 --sane-pos-m 100
@@ -49,7 +49,7 @@ POS_LABELS = ('de', 'dn', 'du')
 LABEL_ALIASES = {'yaw': 'dyaw', 'pitch': 'dpitch', 'roll': 'droll',
                  'east': 'de', 'north': 'dn', 'up': 'du'}
 
-RESULTS_CSV = BASE_DIR / "roma_calibration_results.csv"
+RESULTS_CSV = BASE_DIR / "roma_calibration_results_test.csv"
 RESULTS_FIELDS = ["Name", "timestamp", *CORRECTION_LABELS, "params_active",
                   "n_keyframes", "tie_points", "sane_angle_deg", "sane_pos_m", "n_ok", "n_sane",
                   "calibrated"]
@@ -64,20 +64,31 @@ def find_row(name):
 
 
 def output_stem_for(row):
-    """"Start_Chg"_"End_Chg"_"Town" (formatted railway chainage notation,
-    e.g. "15+200_17+200_Palghar-Surat"), omitting any of the three that are
-    blank in the CSV -- collapses to just the video's own stem if all three
-    are blank (rather than an empty/all-underscore name)."""
+    """"Sr-No"_"start_twn"_"end_twn"_"start_chg"_"end_chg" (Sr-No zero-padded
+    3 digits, chainage in railway notation e.g. "1449+400"), e.g.
+    "001_Kharagpur_Dankuni_1449+400_1451+700" -- omits town/chainage parts
+    that are blank in the CSV, collapsing to just the Sr-No (or the video's
+    own stem if Sr-No is also blank) rather than an empty/all-underscore
+    name."""
     parts = []
-    start_raw, end_raw = row.get('starting_chainage'), row.get('ending_chainage')
+    sr_no = (row.get('SrNo') or '').strip()
+    if sr_no:
+        try:
+            parts.append(f"{int(sr_no):03d}")
+        except ValueError:
+            parts.append(sr_no)
+
+    start_twn, end_twn = (row.get('start_twn') or '').strip(), (row.get('end_twn') or '').strip()
+    if start_twn and end_twn:
+        parts.append(f"{start_twn}_{end_twn}")
+
+    start_raw, end_raw = row.get('start_chg'), row.get('end_chg')
     if start_raw and end_raw:
         try:
             parts.append(f"{rc.format_chainage(float(start_raw))}_{rc.format_chainage(float(end_raw))}")
         except ValueError:
             pass
-    town = (row.get('Town') or '').strip()
-    if town:
-        parts.append(town)
+
     return "_".join(parts) if parts else Path(row['Name']).stem
 
 
@@ -98,7 +109,7 @@ def parse_exclude(exclude_str):
 
 
 def save_result_row(name, correction, active_labels, meta):
-    """Writes/replaces this video's row in roma_calibration_results.csv,
+    """Writes/replaces this video's row in roma_calibration_results_test.csv,
     always with calibrated="calibrated" -- this row is only ever written
     here, in one shot, after calibrate_video() has already fully returned
     (success OR the no-sane-keyframes all-zero fallback), so there is no
@@ -124,7 +135,7 @@ def save_result_row(name, correction, active_labels, meta):
 
 
 def load_results():
-    """{Name -> result row dict}, or {} if roma_calibration_results.csv
+    """{Name -> result row dict}, or {} if roma_calibration_results_test.csv
     doesn't exist yet."""
     if not RESULTS_CSV.exists():
         return {}
@@ -134,7 +145,7 @@ def load_results():
 
 def row_calibrated(name, results=None):
     """True if `name` has a calibrated="calibrated" row in
-    roma_calibration_results.csv. Pass `results` (load_results()'s return)
+    roma_calibration_results_test.csv. Pass `results` (load_results()'s return)
     to check many names without re-reading the file each time."""
     if results is None:
         results = load_results()
@@ -236,7 +247,8 @@ def calibrate_video(video_path, srt_path, row_idx, n_keyframes, tie_points,
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--name', required=True,
-                         help='the `stem` column value in final_list_draft.csv, not the video filename')
+                         help='the `stem` column value in final_list_2000km_with_chainage.csv, '
+                              'not the video filename')
     parser.add_argument('--n-keyframes', type=int, default=15)
     parser.add_argument('--tie-points', type=int, default=2000)
     parser.add_argument('--exclude', default='',
@@ -272,11 +284,12 @@ def main():
         return
 
     correction_tuple = tuple(correction[k] for k in CORRECTION_LABELS)
-    chainage_text = rc.chainage_text_from(row.get('starting_chainage'), row.get('ending_chainage'))
+    chainage_text = rc.chainage_text_from(row.get('start_chg'), row.get('end_chg'))
+    title_lines = rc.title_lines_for(row.get('start_twn'), row.get('end_twn'))
     output_path = BASE_DIR / "rendered" / f"{output_stem_for(row)}.mp4"
     log(f"\nRendering with constant (median) correction -> {output_path}")
     rc.render_video(str(video_path), str(srt_path), str(output_path), correction=correction_tuple,
-                    chainage_text=chainage_text, log=log)
+                    chainage_text=chainage_text, title_lines=title_lines, log=log)
     csv_rows.mark_rendered(row['Name'])
     log("Done.")
 

@@ -46,11 +46,13 @@ def _bgr_to_hex(bgr_str):
 
 
 MAP_LAYERS = [
-    {"name": "Existing Boundary", "path": rc.CHAINAGE_PATH, "color": _bgr_to_hex(rc.LINE_COLOR_BGR)},
-] + [
-    {"name": Path(p).stem, "path": p, "color": _bgr_to_hex(c)} for p, c in rc.ADDITIONAL_LAYERS
-] + ([{"name": "Structure labels", "path": rc.STRUCTURE_LABELS_PATH, "color": "#ffcc00"}]
-     if rc.STRUCTURE_LABELS_PATH else [])
+    {"name": "DFC Corridor (all sections)", "path": rc.MASTER_LINES_PATH,
+     "color": _bgr_to_hex(rc.MASTER_LINE_COLOR_BGR_STR)},
+    {"name": "Bridges / Structures", "path": rc.BRIDGES_LINES_PATH,
+     "color": _bgr_to_hex(rc.BRIDGES_LINE_COLOR_BGR_STR)},
+    {"name": "Bridge labels", "path": rc.BRIDGES_POINTS_PATH, "color": "#ffcc00"},
+    {"name": "Chainage/structure labels (master)", "path": rc.MASTER_POINTS_PATH, "color": "#ffcc00"},
+]
 
 
 # ---- mutable "currently loaded video" state --------------------------------
