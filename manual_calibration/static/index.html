@@ -59,7 +59,19 @@
     <h3>Video list (CSV)</h3>
     <table id="rowsTable">
       <thead>
-        <tr><th>#</th><th>Name</th><th>Video</th><th>SRT</th><th>Offsets</th></tr>
+        <tr>
+          <th data-sort="index">#</th>
+          <th data-sort="vid_id">vid_id</th>
+          <th data-sort="name">Name</th>
+          <th data-sort="video_exists">Video</th>
+          <th data-sort="srt_found">SRT</th>
+          <th data-sort="yaw_offset_deg">yaw&deg;</th>
+          <th data-sort="pitch_offset_deg">pitch&deg;</th>
+          <th data-sort="roll_offset_deg">roll&deg;</th>
+          <th data-sort="pos_offset_east_m">de (m)</th>
+          <th data-sort="pos_offset_north_m">dn (m)</th>
+          <th data-sort="pos_offset_up_m">du (m)</th>
+        </tr>
       </thead>
       <tbody></tbody>
     </table>

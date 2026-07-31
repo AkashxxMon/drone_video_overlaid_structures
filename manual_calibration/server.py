@@ -15,7 +15,7 @@ what used to be an import of the external overlay_chainage_on_video_copy.py
 script) except the CSV/geojson/video/SRT DATA paths themselves, which
 necessarily live elsewhere on disk.
 
-Run:  py server.py   ->  http://127.0.0.1:5099
+Run:  py server.py   ->  http://127.0.0.1:5100
 """
 
 import json
@@ -51,6 +51,8 @@ MAP_LAYERS = [
     {"name": "Bridges / Structures", "path": rc.BRIDGES_LINES_PATH,
      "color": _bgr_to_hex(rc.BRIDGES_LINE_COLOR_BGR_STR)},
     {"name": "Bridge labels", "path": rc.BRIDGES_POINTS_PATH, "color": "#ffcc00"},
+    {"name": "EHT Crossings", "path": rc.EHT_CROSSINGS_PATH,
+     "color": _bgr_to_hex(rc.EHT_CROSSINGS_LINE_COLOR_BGR_STR)},
     {"name": "Chainage/structure labels (master)", "path": rc.MASTER_POINTS_PATH, "color": "#ffcc00"},
 ]
 
@@ -159,6 +161,7 @@ def api_rows():
     for i, row in enumerate(rows):
         out.append({
             "index": i,
+            "vid_id": row.get("vid_id", ""),
             "name": row.get("Name", ""),
             "video_exists": Path(row.get("FullName", "")).exists(),
             "srt_found": csv_rows.resolve_srt(row) is not None,
@@ -183,9 +186,13 @@ def api_rows_save(idx):
     if not (0 <= idx < len(rows)):
         return jsonify({"error": f"no such row: {idx}"}), 404
     calib_vals = (request.get_json(silent=True) or {}).get("calibration", {})
-    for k in csv_rows.OFFSET_COLUMNS:
-        rows[idx][k] = float(calib_vals.get(k, 0.0) or 0.0)
-    csv_rows.save_rows(rows)
+    offsets = {k: float(calib_vals.get(k, 0.0) or 0.0) for k in csv_rows.OFFSET_COLUMNS}
+    # Writes ONLY this one row's dyaw/dpitch/droll/de/dn/du + calibrated
+    # columns in holy_csv.csv -- not the whole rows list.
+    # Matched by vid_id, the only column guaranteed unique per row --
+    # `Name`/stem is NOT unique (several older bare-filename videos like
+    # "DJI_0002" appear at multiple vid_ids from different flights).
+    csv_rows.save_row_offsets(rows[idx]["vid_id"], offsets)
     next_index = csv_rows.first_loadable_index(rows, start=idx + 1)
     return jsonify({"saved": True, "next_index": next_index})
 
@@ -327,4 +334,4 @@ if __name__ == "__main__":
               f"nothing loaded. Fix the CSV, then reload the dashboard.")
     else:
         _load_row(_start)
-    app.run(host="127.0.0.1", port=5099, debug=False)
+    app.run(host="127.0.0.1", port=5100, debug=False)

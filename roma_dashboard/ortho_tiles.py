@@ -16,6 +16,8 @@ would be false ground texture that can't appear in the real DJI footage.
 import hashlib
 import json
 import math
+import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -29,6 +31,39 @@ GOOGLE_TILE_URL = "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}"
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) drone-calibration-prototype/1.0"
 REQUEST_DELAY_S = 0.15
 MAX_RETRIES = 3
+
+# Process-wide rate limit on freshly-fetched (not cached) tile requests --
+# a single lock+sleep shared by every calibration thread, so N concurrent
+# threads still only hit the tile endpoint at the same aggregate rate a
+# single-threaded run would (REQUEST_DELAY_S between fetches, globally, not
+# REQUEST_DELAY_S per thread which would multiply the request rate by N).
+_fetch_rate_lock = threading.Lock()
+_last_fetch_time = [0.0]
+
+# Guards the check-cache/fetch/stitch/write sequence in build_mosaic() per
+# cache key, so two threads calibrating videos with the same or overlapping
+# flight bbox don't both decide "not cached" and duplicate the fetch+stitch
+# work, or race the mosaic cache files (see build_mosaic).
+_mosaic_locks = {}
+_mosaic_locks_guard = threading.Lock()
+
+
+def _mosaic_lock_for(key):
+    with _mosaic_locks_guard:
+        lock = _mosaic_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _mosaic_locks[key] = lock
+        return lock
+
+
+def _atomic_write_bytes(path, data):
+    """Writes `data` to `path` via a temp file + os.replace, so a concurrent
+    reader never observes a partially-written file (unlike a direct
+    path.write_bytes/write_text, which can be read mid-write)."""
+    tmp = path.with_name(path.name + f".tmp{os.getpid()}_{threading.get_ident()}")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
 
 DEFAULT_ZOOM = 17          # ~1.1 m/px ground resolution at ~21 deg latitude; bump
                             # to 18 (~0.56 m/px) if a spot-check tile looks blurry
@@ -88,6 +123,16 @@ def fetch_tile(z, x, y, cache_dir):
         if img is not None and img.shape[:2] == (TILE_SIZE, TILE_SIZE):
             return img
 
+    # Global (process-wide, not per-thread) rate limit on live fetches --
+    # multiple calibration threads share this one lock+timestamp so the
+    # aggregate request rate to the tile endpoint stays the same regardless
+    # of how many videos are being calibrated concurrently.
+    with _fetch_rate_lock:
+        wait = REQUEST_DELAY_S - (time.time() - _last_fetch_time[0])
+        if wait > 0:
+            time.sleep(wait)
+        _last_fetch_time[0] = time.time()
+
     url = GOOGLE_TILE_URL.format(x=x, y=y, z=z)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     last_err = None
@@ -103,7 +148,7 @@ def fetch_tile(z, x, y, cache_dir):
         raise RuntimeError(f"failed to fetch tile z={z} x={x} y={y}: {last_err}")
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    _atomic_write_bytes(path, data)
     img = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
     if img is None or img.shape[:2] != (TILE_SIZE, TILE_SIZE):
         raise RuntimeError(f"unexpected tile response z={z} x={x} y={y} (not a {TILE_SIZE}x{TILE_SIZE} image)")
@@ -178,7 +223,14 @@ def build_mosaic(lat_min, lat_max, lon_min, lon_max, zoom=DEFAULT_ZOOM,
                   log=print):
     """Fetches (from disk cache where possible) and stitches every tile
     covering the given bbox at `zoom`, returning a Mosaic. Also caches the
-    stitched array itself so reruns with the same bbox/zoom skip stitching."""
+    stitched array itself so reruns with the same bbox/zoom skip stitching.
+
+    The whole check-cache/fetch/stitch/write sequence is held under a lock
+    keyed to this bbox+zoom (see _mosaic_lock_for) -- when multiple videos
+    are calibrated concurrently and two of them cover the same or
+    overlapping flight area, this serializes them onto the SAME cache
+    build instead of both deciding "not cached" and duplicating the fetch/
+    stitch work (or racing the cache files -- see _atomic_write_bytes)."""
     cache_dir = Path(cache_dir)
     mosaic_cache_dir = Path(mosaic_cache_dir)
     mosaic_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -186,46 +238,59 @@ def build_mosaic(lat_min, lat_max, lon_min, lon_max, zoom=DEFAULT_ZOOM,
     key = _mosaic_cache_key(lat_min, lat_max, lon_min, lon_max, zoom)
     npy_path = mosaic_cache_dir / f"mosaic_{key}.npy"
     meta_path = mosaic_cache_dir / f"mosaic_{key}.json"
-    if npy_path.exists() and meta_path.exists():
-        meta = json.loads(meta_path.read_text())
-        image = np.load(npy_path)
-        log(f"Loaded cached mosaic {npy_path.name} ({image.shape[1]}x{image.shape[0]} px, zoom {meta['zoom']})")
-        return Mosaic(image, meta['zoom'], meta['global_x0'], meta['global_y0'])
 
-    x0f, y0f = deg2num(lat_max, lon_min, zoom)  # north-west corner
-    x1f, y1f = deg2num(lat_min, lon_max, zoom)  # south-east corner
-    global_x0, global_x1 = int(math.floor(x0f)), int(math.floor(x1f))
-    global_y0, global_y1 = int(math.floor(y0f)), int(math.floor(y1f))
+    with _mosaic_lock_for(key):
+        if npy_path.exists() and meta_path.exists():
+            meta = json.loads(meta_path.read_text())
+            image = np.load(npy_path)
+            log(f"Loaded cached mosaic {npy_path.name} ({image.shape[1]}x{image.shape[0]} px, zoom {meta['zoom']})")
+            return Mosaic(image, meta['zoom'], meta['global_x0'], meta['global_y0'])
 
-    n_tiles_x = global_x1 - global_x0 + 1
-    n_tiles_y = global_y1 - global_y0 + 1
-    n_tiles = n_tiles_x * n_tiles_y
-    log(f"Mosaic: zoom={zoom}, {n_tiles_x}x{n_tiles_y} = {n_tiles} tiles "
-        f"({ground_m_per_px((lat_min + lat_max) / 2, zoom):.3f} m/px ground res)")
-    if n_tiles > 4000:
-        raise ValueError(f"{n_tiles} tiles is too many for this prototype (bbox too large or zoom too fine); "
-                          f"reduce zoom or bbox padding")
+        x0f, y0f = deg2num(lat_max, lon_min, zoom)  # north-west corner
+        x1f, y1f = deg2num(lat_min, lon_max, zoom)  # south-east corner
+        global_x0, global_x1 = int(math.floor(x0f)), int(math.floor(x1f))
+        global_y0, global_y1 = int(math.floor(y0f)), int(math.floor(y1f))
 
-    image = np.zeros((n_tiles_y * TILE_SIZE, n_tiles_x * TILE_SIZE, 3), dtype=np.uint8)
-    fetched, cached = 0, 0
-    for i, x in enumerate(range(global_x0, global_x1 + 1)):
-        for j, y in enumerate(range(global_y0, global_y1 + 1)):
-            was_cached = _tile_cache_path(cache_dir, zoom, x, y).exists()
-            tile = fetch_tile(zoom, x, y, cache_dir)
-            image[j * TILE_SIZE:(j + 1) * TILE_SIZE, i * TILE_SIZE:(i + 1) * TILE_SIZE] = tile
-            if was_cached:
-                cached += 1
-            else:
-                fetched += 1
-                time.sleep(REQUEST_DELAY_S)
-    log(f"Tiles: {cached} from disk cache, {fetched} freshly fetched")
+        n_tiles_x = global_x1 - global_x0 + 1
+        n_tiles_y = global_y1 - global_y0 + 1
+        n_tiles = n_tiles_x * n_tiles_y
+        log(f"Mosaic: zoom={zoom}, {n_tiles_x}x{n_tiles_y} = {n_tiles} tiles "
+            f"({ground_m_per_px((lat_min + lat_max) / 2, zoom):.3f} m/px ground res)")
+        if n_tiles > 4000:
+            raise ValueError(f"{n_tiles} tiles is too many for this prototype (bbox too large or zoom too fine); "
+                              f"reduce zoom or bbox padding")
 
-    np.save(npy_path, image)
-    meta_path.write_text(json.dumps({"zoom": zoom, "global_x0": global_x0, "global_y0": global_y0,
-                                      "lat_min": lat_min, "lat_max": lat_max,
-                                      "lon_min": lon_min, "lon_max": lon_max}))
-    log(f"Cached stitched mosaic to {npy_path}")
-    return Mosaic(image, zoom, global_x0, global_y0)
+        image = np.zeros((n_tiles_y * TILE_SIZE, n_tiles_x * TILE_SIZE, 3), dtype=np.uint8)
+        fetched, cached = 0, 0
+        for i, x in enumerate(range(global_x0, global_x1 + 1)):
+            for j, y in enumerate(range(global_y0, global_y1 + 1)):
+                was_cached = _tile_cache_path(cache_dir, zoom, x, y).exists()
+                tile = fetch_tile(zoom, x, y, cache_dir)
+                image[j * TILE_SIZE:(j + 1) * TILE_SIZE, i * TILE_SIZE:(i + 1) * TILE_SIZE] = tile
+                if was_cached:
+                    cached += 1
+                else:
+                    fetched += 1
+        log(f"Tiles: {cached} from disk cache, {fetched} freshly fetched")
+
+        # np.save() writes directly to its target path (not atomic) -- save
+        # to a temp path first, then os.replace() into place, so a
+        # concurrent reader (another thread's npy_path.exists() + np.load()
+        # above) never observes a partially-written file. np.save() appends
+        # ".npy" unless the given name already ends in exactly that, so
+        # pass a name ending in ".npy" and read back the actual path it
+        # wrote (str, not Path, since np.save can take either but always
+        # returns None -- we derive the real on-disk name ourselves).
+        tmp_stem = npy_path.with_name(f"{npy_path.stem}.tmp{os.getpid()}_{threading.get_ident()}.npy")
+        np.save(tmp_stem, image)
+        os.replace(tmp_stem, npy_path)
+
+        meta_bytes = json.dumps({"zoom": zoom, "global_x0": global_x0, "global_y0": global_y0,
+                                  "lat_min": lat_min, "lat_max": lat_max,
+                                  "lon_min": lon_min, "lon_max": lon_max}).encode()
+        _atomic_write_bytes(meta_path, meta_bytes)
+        log(f"Cached stitched mosaic to {npy_path}")
+        return Mosaic(image, zoom, global_x0, global_y0)
 
 
 def write_geotiff(mosaic, out_path):

@@ -67,6 +67,13 @@ table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
 th, td { padding: 4px 10px; text-align: left; border-bottom: 1px solid #262c35; }
 th { color: #8a919c; font-weight: 500; position: sticky; top: 0; background: #191d22; }
 
+#rowsTable thead th[data-sort] { cursor: pointer; user-select: none; }
+#rowsTable thead th[data-sort]:hover { color: #c7cdd6; }
+#rowsTable thead th.sort-active { color: #7bd88f; }
+#rowsTable thead th.sort-active::after { content: ""; margin-left: 5px; }
+#rowsTable thead th.sort-active[data-sort-dir="asc"]::after { content: "\25B2"; }
+#rowsTable thead th.sort-active[data-sort-dir="desc"]::after { content: "\25BC"; }
+
 #rowsTable tbody tr { cursor: pointer; }
 #rowsTable tbody tr:hover { background: #20262f; }
 #rowsTable tbody tr.row-current { background: #1c3252; }

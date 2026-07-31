@@ -28,7 +28,13 @@ def main(max_duration_s=None, output_dir=None):
 
     for i, row in enumerate(rows):
         name = row.get("Name", f"row{i}")
-        print(f"\n=== [{i + 1}/{total}] {name} ===")
+        vid_id = row.get("vid_id")
+        print(f"\n=== [{i + 1}/{total}] {name} (vid_id={vid_id}) ===")
+
+        if csv_rows.row_skipped(row):
+            print(f"  SKIP: marked Skip=yes")
+            skipped += 1
+            continue
 
         # Skip if already rendered (unless test mode)
         if not max_duration_s and csv_rows.is_row_rendered(row):
@@ -59,13 +65,15 @@ def main(max_duration_s=None, output_dir=None):
         try:
             render_core.render_video(video_path, srt_path, output, correction, max_duration_s=max_duration_s,
                                      chainage_text=chainage_text, title_lines=title_lines, log=print)
+            render_core.compress_video_nvenc(output, log=print)
 
             # Mark as rendered only for full videos (not test clips) -- CSV's
             # own start_chg/end_chg/start_twn/end_twn are authoritative
-            # source data, never recomputed/overwritten here.
+            # source data, never recomputed/overwritten here. Updates ONLY
+            # this row's render_status column, not the whole CSV. Matched
+            # by vid_id (the only column guaranteed unique per row).
             if not max_duration_s:
-                row["render_status"] = "rendered"
-                csv_rows.save_rows(rows)
+                csv_rows.mark_rendered(vid_id)
                 print(f"  ✓ Marked as rendered in CSV")
 
             done += 1

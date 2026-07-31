@@ -6,6 +6,9 @@ testing/
 roma_dashboard/runs/
 roma_dashboard/rendered/
 
+# Raw source footage synced from network share (large videos, not source)
+roma_dashboard/*145.145.51.51*/
+
 # Python
 __pycache__/
 *.pyc
@@ -22,4 +25,5 @@ Thumbs.db
 
 # Claude Code local session config
 .claude/
-batch_render
+batch_render/
+

@@ -14,9 +14,14 @@ Two entry points matter to the rest of gcp_dashboard:
     the fast, flat-plane live preview and single-frame "Generate frame".
 """
 
+import fcntl
 import json
 import math
+import os
 import re
+import shutil
+import subprocess
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -44,7 +49,7 @@ COLOR_WHITE = "255,255,255"
 # bridge-specific overlay, corrected/matched to this project's bridge list,
 # plus district administrative boundaries (outline-only, no fill, no name/
 # label logic of any kind -- see load_geometry_sources/
-# DIST_BOUNDARY_COLOR_BGR_STR). Only these 5 files are active -- the old
+# DIST_BOUNDARY_COLOR_BGR_STR). Only these 6 files are active -- the old
 # per-corridor land_boundary_*/structure_locations_* files are no longer
 # wired in.
 BRIDGES_LINES_PATH = str(Path(GEOJSON_DIR) / "Bridges_corrected_lines.geojson")
@@ -56,8 +61,17 @@ DST_NAMES_PATH = str(Path(GEOJSON_DIR) / "dst_names.geojson")  # district-name W
                                                                 # MultiPolygon letterform outlines --
                                                                 # rendered as plain white outlines (see
                                                                 # DST_NAMES_COLOR_BGR_STR)
+# EHT (extra-high-tension) transmission line crossings -- a single merged
+# file with both LineString crossings and named Point labels, same shape as
+# the Bridges_corrected_* pair above but in one file; parse_chainage_geojson
+# already returns lines AND labels from any one file, so it's loaded the
+# exact same way as BRIDGES_LINES_PATH/BRIDGES_POINTS_PATH (see
+# load_geometry_sources) -- no new parsing/autocrop logic needed.
+EHT_CROSSINGS_PATH = str(Path(GEOJSON_DIR) / "DFCC_EHT_Crossings_merged_edit.geojson")
 
 BRIDGES_LINE_COLOR_BGR_STR = COLOR_ORANGE
+EHT_CROSSINGS_LINE_COLOR_BGR_STR = COLOR_CYAN
+EHT_LABEL_TEXT_COLOR_BGR = (0, 255, 255)  # yellow -- EHT crossing labels only, others stay white
 # DFCC_master_all_sections_Lines.geojson lines are colored per-feature by
 # their own `feature_type` property (see MASTER_LINE_COLOR_BY_FEATURE_TYPE)
 # rather than one flat color for the whole file -- MASTER_LINE_COLOR_BGR_STR
@@ -99,6 +113,7 @@ POINT_MARKER_RADIUS_PX = 6
 POINT_MARKER_OUTLINE_PX = 2
 POINT_MARKER_COLOR_BGR = (255, 255, 255)
 POINT_MARKER_OUTLINE_BGR = (0, 0, 0)
+TOWER_MARKER_SCALE = 2.0  # draw_tower_marker's size relative to the plain dot's own dimensions
 LABEL_BG_ALPHA = 0.55
 LABEL_BG_COLOR_BGR = (20, 20, 20)
 LABEL_WRAP_CHARS = 36
@@ -114,6 +129,7 @@ LEGEND_ENTRIES = [
     ("Centerline", MASTER_LINE_COLOR_BY_FEATURE_TYPE['centerline']),
     ("ROW", MASTER_LINE_COLOR_BY_FEATURE_TYPE['ROW']),
     ("Bridges / Structures", BRIDGES_LINE_COLOR_BGR_STR),
+    ("EHT Crossings", EHT_CROSSINGS_LINE_COLOR_BGR_STR),
 ]
 LEGEND_FONT_SCALE = 1.4
 LEGEND_BG_ALPHA = 0.55
@@ -129,12 +145,23 @@ HUD_FONT_SCALE = 1.2
 HUD_BG_ALPHA = 0.55
 NEAR_PLANE_M = 1.0
 
-OUTPUT_BASE_DIR = Path(r"\\145.145.51.51\2923 - EWDFC DPR Updation\03.Report\05. Drone Videography\01. Andal - Dankuni")  # network output directory
+# Final rendered videos' network destination -- \\145.145.51.51\2923 - EWDFC
+# DPR Updation\03. Report\05. Drone Videography\2000km, reached on this
+# Linux box through a local CIFS mount (see csv_rows.py/roma_csv_rows.py's
+# own UNC_TO_LOCAL_MOUNTS, same convention, kept here too since those modules
+# import render_core and a reverse import would be circular). A raw
+# "\\host\share\..." string is NOT a valid path on Linux -- pathlib treats
+# every backslash as a literal filename character, not a separator, so
+# Path(...).mkdir() would silently create one garbage relative directory
+# named "\\145.145.51.51\2923 ...\2000km" inside whatever the current
+# working directory happens to be, instead of erroring -- this bit us once
+# already (a batch run's renders wrote there before the mount below existed).
+OUTPUT_BASE_DIR = Path("/home/geoint/network_storage_51/03. Report/05. Drone Videography/2000km")
 
 # DEM: per-vertex ground elevation from SRTM (30m), so the overlay follows
 # real terrain instead of one flat plane. Cache lives INSIDE this folder now
 # (self-contained) rather than next to the original script.
-USE_DEM = False
+USE_DEM = True
 DEM_API_URL = "https://api.opentopodata.org/v1/srtm30m?locations={locations}"
 DEM_CACHE_PATH = str(Path(__file__).parent / "dem_cache.json")
 
@@ -163,6 +190,108 @@ def _get_video_writer_codec(log=print):
     """Returns (fourcc_code, codec_name) tuple for video encoding."""
     log("Using OpenCV MPEG-4 encoding (mp4v)")
     return cv2.VideoWriter_fourcc(*"mp4v"), "MPEG-4 (mp4v)"
+
+
+# --------------------------------------------------------------------------
+# Post-render compression (ffmpeg + NVENC) -- cv2.VideoWriter above has no
+# rate-control/quality knobs and mp4v is CPU-only and comparatively huge for
+# the same visual quality, so every render is re-encoded to H.264 via
+# ffmpeg's NVENC hardware encoder right after cv2.VideoWriter finishes (see
+# render_one.py) -- decode+encode both happen on the GPU (-hwaccel cuda),
+# fully separate silicon from the CUDA cores RoMa calibration uses, so this
+# doesn't compete with calibration for GPU compute.
+# --------------------------------------------------------------------------
+
+COMPRESS_NVENC_PRESET = "p7"      # slowest/highest-quality NVENC preset
+COMPRESS_NVENC_TUNE = "hq"
+COMPRESS_NVENC_CQ = "26"          # constant-quality target (lower = better quality, bigger file)
+
+# Consumer NVIDIA GPUs (this pipeline's GeForce cards, not datacenter Teslas)
+# cap concurrent NVENC hardware-encode sessions at the DRIVER level -- around
+# 3-8 depending on driver/patch, regardless of VRAM headroom. batch_roma_
+# calibration.py launches up to --batch-size render_one.py subprocesses at
+# once (e.g. 50), and each one calls compress_video_nvenc the moment ITS OWN
+# render finishes -- with no limiter, renders finishing in a cluster would
+# fire off dozens of simultaneous ffmpeg NVENC calls, blowing past the
+# session cap (ffmpeg then errors out or the driver/GPU wedges).
+#
+# This is a cross-PROCESS limit (each render_one.py is a separate OS
+# process, not a thread of this one), so an in-process threading.Semaphore
+# can't gate it -- instead this claims one of NVENC_MAX_CONCURRENT lock
+# files (flock, blocking) for the duration of the ffmpeg call, release on
+# exit. Safe if a process dies mid-encode: flock releases automatically when
+# the fd closes (process exit), no stale-lock cleanup needed.
+NVENC_MAX_CONCURRENT = 3
+_NVENC_LOCK_DIR = Path(__file__).parent / ".nvenc_locks"
+
+
+def _acquire_nvenc_slot():
+    _NVENC_LOCK_DIR.mkdir(exist_ok=True)
+    for i in range(NVENC_MAX_CONCURRENT):
+        fd = open(_NVENC_LOCK_DIR / f"slot_{i}.lock", "w")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            fd.close()
+    # Every slot busy -- block on slot 0 until whoever holds it releases.
+    fd = open(_NVENC_LOCK_DIR / "slot_0.lock", "w")
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def compress_video_nvenc(video_path, log=print):
+    """Re-encodes `video_path` in place to H.264 via ffmpeg's NVENC hardware
+    encoder (GPU decode AND encode), REPLACING the original file with the
+    compressed one on success. Encodes to a temp path first and os.replace's
+    over the original only once ffmpeg exits cleanly -- so a crashed/killed
+    ffmpeg run never leaves a half-written file at the expected output path,
+    and the original survives untouched if compression fails for any reason
+    (ffmpeg missing, no NVENC-capable GPU, etc -- logged as a warning, not
+    raised, since a slightly larger mp4v file is still a usable deliverable).
+
+    Audio is passed through uncopied (-c:a copy) -- there is none in these
+    renders (see render_video: OpenCV writes video-only), so this is a no-op
+    in practice, kept only for parity with a source that does carry audio."""
+    video_path = Path(video_path)
+    if shutil.which("ffmpeg") is None:
+        log("  WARNING: ffmpeg not found on PATH -- skipping compression, keeping raw render as-is")
+        return video_path
+
+    tmp_path = video_path.with_name(f"{video_path.stem}.compressing{video_path.suffix}")
+    command = [
+        "ffmpeg", "-y",
+        "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
+        "-i", str(video_path),
+        "-c:v", "h264_nvenc",
+        "-preset", COMPRESS_NVENC_PRESET,
+        "-tune", COMPRESS_NVENC_TUNE,
+        "-rc", "vbr",
+        "-cq", COMPRESS_NVENC_CQ,
+        "-c:a", "copy",
+        "-movflags", "+faststart",
+        str(tmp_path),
+    ]
+    slot_fd = _acquire_nvenc_slot()
+    try:
+        original_mb = video_path.stat().st_size / (1024 * 1024)
+        subprocess.run(command, check=True, capture_output=True, text=True)
+        compressed_mb = tmp_path.stat().st_size / (1024 * 1024)
+        os.replace(tmp_path, video_path)  # atomic on the same filesystem -- no half-written output
+        reduction = (original_mb - compressed_mb) / original_mb * 100 if original_mb > 0 else 0.0
+        log(f"  Compressed (NVENC h264, cq={COMPRESS_NVENC_CQ}): "
+            f"{original_mb:.1f} MB -> {compressed_mb:.1f} MB ({reduction:+.1f}%)")
+    except subprocess.CalledProcessError as e:
+        tmp_path.unlink(missing_ok=True)
+        log(f"  WARNING: NVENC compression failed ({e.stderr.strip().splitlines()[-1] if e.stderr else e}); "
+            f"keeping raw mp4v render as-is")
+    except Exception as e:
+        tmp_path.unlink(missing_ok=True)
+        log(f"  WARNING: NVENC compression failed ({e}); keeping raw mp4v render as-is")
+    finally:
+        fcntl.flock(slot_fd, fcntl.LOCK_UN)
+        slot_fd.close()
+    return video_path
 
 
 def get_output_path(video_path, suffix="_overlaid_1080p", output_base_dir=None):
@@ -469,32 +598,84 @@ def _dem_key(lat, lon):
     return f"{lat:.4f},{lon:.4f}"  # ~11m grid, finer than SRTM's 30m posting
 
 
+# Guards the read-check-fetch-write sequence in fetch_dem_elevations(), keyed
+# per cache_path (different callers use different DEM caches -- e.g.
+# synth_render.py's testing/dem_cache_test.json vs this module's own
+# dem_cache.json -- so a lock per path, not one global lock, avoids
+# serializing unrelated caches against each other). Needed once multiple
+# videos can be calibrated concurrently (see batch_roma_calibration.py):
+# without this, two threads could both read the same "before" cache state,
+# each fetch their own missing points, and whichever writes last would
+# silently discard the other's newly-fetched points (lost update) -- or,
+# on some filesystems, one thread's read could race a torn write and see
+# corrupt/truncated JSON.
+_dem_cache_locks = {}
+_dem_cache_locks_guard = threading.Lock()
+
+# Global (process-wide, not per-thread) rate limit on live DEM API calls --
+# OpenTopoData's free tier rate-limits (HTTP 429) under sustained use (see
+# synth_render.py's _dem_interpolator, which already has a fallback for
+# this). Multiple calibration threads share this one lock+timestamp so the
+# aggregate request rate stays the same as a single-threaded run instead of
+# being multiplied by however many videos are being calibrated concurrently.
+_dem_fetch_rate_lock = threading.Lock()
+_dem_last_fetch_time = [0.0]
+DEM_FETCH_DELAY_S = 1.1
+
+
+def _dem_cache_lock_for(cache_path):
+    with _dem_cache_locks_guard:
+        lock = _dem_cache_locks.get(cache_path)
+        if lock is None:
+            lock = threading.Lock()
+            _dem_cache_locks[cache_path] = lock
+        return lock
+
+
 def fetch_dem_elevations(coords, cache_path=DEM_CACHE_PATH, api_url=DEM_API_URL):
     """Returns {key -> elevation_m or None}. Only points missing from the
-    local cache are queried (100/request, rate-limited to 1 req/s)."""
-    cache = {}
-    cpath = Path(cache_path)
-    if cpath.exists():
-        try:
-            cache = json.loads(cpath.read_text(encoding='utf-8'))
-        except (json.JSONDecodeError, OSError):
-            pass
+    local cache are queried (100/request, rate-limited to 1 req/s across
+    ALL callers, not per-call -- see _dem_fetch_rate_lock).
 
-    todo = sorted({_dem_key(lat, lon) for lat, lon in coords} - set(cache))
-    if todo:
-        BATCH = 100
-        for b in range(0, len(todo), BATCH):
-            batch = todo[b:b + BATCH]
-            url = api_url.format(locations='|'.join(batch))
-            with urllib.request.urlopen(url, timeout=60) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
-            for key, res in zip(batch, data['results']):
-                elev = res.get('elevation')
-                cache[key] = float(elev) if elev is not None else None
-            if b + BATCH < len(todo):
-                time.sleep(1.1)
-        cpath.write_text(json.dumps(cache), encoding='utf-8')
-    return cache
+    The whole read-check-fetch-write sequence is held under a lock keyed to
+    `cache_path`, so concurrent callers targeting the same cache file (e.g.
+    two videos calibrating at once) don't race each other's read of the
+    "before" state or the final write."""
+    cpath = Path(cache_path)
+    with _dem_cache_lock_for(cache_path):
+        cache = {}
+        if cpath.exists():
+            try:
+                cache = json.loads(cpath.read_text(encoding='utf-8'))
+            except (json.JSONDecodeError, OSError):
+                pass
+
+        todo = sorted({_dem_key(lat, lon) for lat, lon in coords} - set(cache))
+        if todo:
+            BATCH = 100
+            for b in range(0, len(todo), BATCH):
+                batch = todo[b:b + BATCH]
+                url = api_url.format(locations='|'.join(batch))
+                with _dem_fetch_rate_lock:
+                    wait = DEM_FETCH_DELAY_S - (time.time() - _dem_last_fetch_time[0])
+                    if wait > 0:
+                        time.sleep(wait)
+                    with urllib.request.urlopen(url, timeout=60) as resp:
+                        data = json.loads(resp.read().decode('utf-8'))
+                    _dem_last_fetch_time[0] = time.time()
+                for key, res in zip(batch, data['results']):
+                    elev = res.get('elevation')
+                    cache[key] = float(elev) if elev is not None else None
+            # Atomic write (temp file + os.replace) -- a direct write_text()
+            # can be read mid-write by a concurrent caller of a DIFFERENT
+            # cache_path's lock... no, same cache_path is already excluded
+            # by the lock above; this guards instead against any reader
+            # that doesn't go through this same lock (e.g. a future direct
+            # read elsewhere) ever seeing a partially-written file.
+            tmp = cpath.with_name(cpath.name + f".tmp{os.getpid()}_{threading.get_ident()}")
+            tmp.write_text(json.dumps(cache), encoding='utf-8')
+            os.replace(tmp, cpath)
+        return cache
 
 
 # --------------------------------------------------------------------------
@@ -701,7 +882,23 @@ def split_label_lines(name, multi_line=True):
     returns the name as-is (single line) -- for label sources whose "name"
     is already meant to be shown plainly, e.g.
     DFCC_master_all_sections_Points.geojson's chg/structures labels
-    ("CH: 228+700", "Viaduct - 3")."""
+    ("CH: 228+700", "Viaduct - 3").
+
+    multi_line="eht" is EHT_CROSSINGS_PATH's own 2-line split: a fixed
+    "HT WIRE CROSSING (## KV)" header line, with the raw chainage (the
+    "CH"/"KM"/':' labels stripped out since a chainage figure is
+    self-evident here) on line 2 -- e.g. 'KM CH: 312+951.15(400Kv)' ->
+        'HT WIRE CROSSING (400 KV)'
+        '312+951.15'
+    Falls back to the name as one line if no kv value can be found."""
+    if multi_line == "eht":
+        clean = ' '.join(name.split())
+        kv_match = re.search(r'(\d+)\s*[kK][vV]', clean)
+        if not kv_match:
+            return [clean]
+        before_kv = clean[:kv_match.start()].rsplit('(', 1)[0]
+        chainage = re.sub(r'^\s*(CH|KM)\s*[\s:]*(CH|KM)?[\s:]*', '', before_kv, flags=re.IGNORECASE).strip()
+        return [f"HT WIRE CROSSING ({kv_match.group(1)} KV)", chainage or clean]
     if not multi_line:
         return [name]
     clean = ' '.join(name.split())
@@ -719,13 +916,42 @@ def split_label_lines(name, multi_line=True):
     return [chainage_line, desc_line] + _wrap_text(type_line, LABEL_WRAP_CHARS)
 
 
-def draw_point_marker(canvas, x, y):
+def draw_tower_marker(canvas, x, y):
+    """A small procedural pylon/powerline-tower glyph (outline + fill, same
+    black-outline/white-fill treatment as draw_point_marker's dot) -- used
+    for EHT_CROSSINGS_PATH points instead of the plain dot, so a transmission
+    line crossing reads as a tower at a glance rather than a generic marker.
+    2x the size of draw_point_marker's plain dot (see TOWER_MARKER_SCALE)."""
+    h = int(round(POINT_MARKER_RADIUS_PX * 3 * TOWER_MARKER_SCALE))
+    top_w = int(round(POINT_MARKER_RADIUS_PX * TOWER_MARKER_SCALE))
+    base_w = int(round(POINT_MARKER_RADIUS_PX * 2 * TOWER_MARKER_SCALE))
+    top_y, base_y = y - h, y
+    pts = np.array([
+        [x - top_w, top_y], [x + top_w, top_y],
+        [x + base_w, base_y], [x - base_w, base_y],
+    ], dtype=np.int32)
+    cv2.polylines(canvas, [pts], isClosed=True, color=POINT_MARKER_OUTLINE_BGR,
+                  thickness=POINT_MARKER_OUTLINE_PX + 1, lineType=cv2.LINE_AA)
+    cv2.fillPoly(canvas, [pts], POINT_MARKER_COLOR_BGR, cv2.LINE_AA)
+    # cross-braces, mirroring a lattice tower's silhouette
+    for frac in (0.35, 0.65):
+        yy = int(top_y + frac * h)
+        span = int(top_w + frac * (base_w - top_w))
+        cv2.line(canvas, (x - span, yy), (x + span, yy), POINT_MARKER_OUTLINE_BGR, 1, cv2.LINE_AA)
+    cv2.circle(canvas, (x, base_y), int(round(2 * TOWER_MARKER_SCALE)), POINT_MARKER_OUTLINE_BGR, -1, cv2.LINE_AA)
+
+
+def draw_point_marker(canvas, x, y, marker_kind="dot"):
+    if marker_kind == "tower":
+        draw_tower_marker(canvas, x, y)
+        return
     cv2.circle(canvas, (x, y), POINT_MARKER_RADIUS_PX + POINT_MARKER_OUTLINE_PX,
                POINT_MARKER_OUTLINE_BGR, -1, cv2.LINE_AA)
     cv2.circle(canvas, (x, y), POINT_MARKER_RADIUS_PX, POINT_MARKER_COLOR_BGR, -1, cv2.LINE_AA)
 
 
-def draw_label(canvas, name, lx, ly, frame_w, frame_h, placed=None, label_on_right=False, multi_line=True):
+def draw_label(canvas, name, lx, ly, frame_w, frame_h, placed=None, label_on_right=False, multi_line=True,
+               text_color_bgr=(255, 255, 255)):
     """`placed`: per-frame list of already-drawn structure-label rects; a new
     box that would overlap one is pushed straight down until it clears.
 
@@ -737,7 +963,11 @@ def draw_label(canvas, name, lx, ly, frame_w, frame_h, placed=None, label_on_rig
     the dot) instead of pulling it left by its own width.
 
     `multi_line`: False for label sources that should always render as a
-    single plain line (see split_label_lines)."""
+    single plain line, "eht" for EHT_CROSSINGS_PATH's 2-line "HT WIRE
+    CROSSING (## KV)" / chainage split (see split_label_lines).
+
+    `text_color_bgr`: defaults to white; EHT_CROSSINGS_PATH labels pass
+    EHT_LABEL_TEXT_COLOR_BGR (yellow) instead -- see the render loop."""
     font = cv2.FONT_HERSHEY_SIMPLEX
     text_lines = split_label_lines(name, multi_line=multi_line)
     sizes = [cv2.getTextSize(t, font, LABEL_FONT_SCALE, 2) for t in text_lines]
@@ -775,7 +1005,7 @@ def draw_label(canvas, name, lx, ly, frame_w, frame_h, placed=None, label_on_rig
             canvas[by1:by2, bx1:bx2] = cv2.addWeighted(roi, 1.0 - LABEL_BG_ALPHA, box, LABEL_BG_ALPHA, 0)
 
     for i, t in enumerate(text_lines):
-        cv2.putText(canvas, t, (lx, ly + i * line_h), font, LABEL_FONT_SCALE, (255, 255, 255), 2, cv2.LINE_AA)
+        cv2.putText(canvas, t, (lx, ly + i * line_h), font, LABEL_FONT_SCALE, text_color_bgr, 2, cv2.LINE_AA)
 
 
 def _wrap_text_px(text, font, scale, thickness, max_width):
@@ -988,11 +1218,16 @@ def load_geometry_sources():
         from dist_dfcc.geojson above.
 
     Returns (lines, labels, line_colors, glyph_fill_polygons) -- `labels` is
-    (name, lon, lat, multi_line) 4-tuples (multi_line tells draw_label(),
-    via the render loop, whether this label may use the 3-line split);
+    (name, lon, lat, multi_line, marker_kind) 5-tuples (multi_line tells
+    draw_label(), via the render loop, whether/how this label's text is
+    split -- True for the bridge 3-line split, False for a single plain
+    line, "eht" for EHT_CROSSINGS_PATH's own 2-line "HT WIRE CROSSING (## KV)"
+    / chainage split, see split_label_lines; marker_kind tells draw_point_marker() which glyph
+    to draw at the point -- "dot" (default) or "tower" for EHT crossings);
     `glyph_fill_polygons` is dst_names.geojson's per-glyph ring groups from
     parse_boundary_fill_polygons, for the render loop's fill."""
     bridges_color = tuple(int(x) for x in BRIDGES_LINE_COLOR_BGR_STR.split(","))
+    eht_crossings_color = tuple(int(x) for x in EHT_CROSSINGS_LINE_COLOR_BGR_STR.split(","))
     master_default_color = tuple(int(x) for x in MASTER_LINE_COLOR_BGR_STR.split(","))
     master_color_by_feature_type = {
         ft: tuple(int(x) for x in color_str.split(","))
@@ -1006,17 +1241,22 @@ def load_geometry_sources():
     src_lines, src_labels, _ = parse_chainage_geojson(BRIDGES_LINES_PATH)
     lines.extend(src_lines)
     line_colors.extend([bridges_color] * len(src_lines))
-    labels.extend((n, lo, la, True) for n, lo, la in src_labels)
+    labels.extend((n, lo, la, True, "dot") for n, lo, la in src_labels)
 
     _, src_labels, _ = parse_chainage_geojson(BRIDGES_POINTS_PATH)
-    labels.extend((n, lo, la, True) for n, lo, la in src_labels)
+    labels.extend((n, lo, la, True, "dot") for n, lo, la in src_labels)
+
+    src_lines, src_labels, _ = parse_chainage_geojson(EHT_CROSSINGS_PATH)
+    lines.extend(src_lines)
+    line_colors.extend([eht_crossings_color] * len(src_lines))
+    labels.extend((n, lo, la, "eht", "tower") for n, lo, la in src_labels)
 
     src_lines, _, src_feature_types = parse_chainage_geojson(MASTER_LINES_PATH)
     lines.extend(src_lines)
     line_colors.extend(master_color_by_feature_type.get(ft, master_default_color) for ft in src_feature_types)
 
     _, src_labels, _ = parse_chainage_geojson(MASTER_POINTS_PATH, point_filter=_master_point_filter)
-    labels.extend((n, lo, la, False) for n, lo, la in src_labels)
+    labels.extend((n, lo, la, False, "dot") for n, lo, la in src_labels)
 
     dist_rings = parse_boundary_lines_only(DIST_BOUNDARY_PATH, dash_m=DIST_BOUNDARY_DASH_M)
     lines.extend(dist_rings)
@@ -1088,7 +1328,7 @@ def chainage_text_for(records):
 def chainage_text_from(start_km, end_km):
     """(15.2, 17.2) -> '15+200 to 17+200'. Chainage is no longer derived from
     the geojson labels -- callers pass the flight's start/end chainage
-    (e.g. from Video_final_list.csv's Start_Chg/End_Chg columns) directly.
+    (e.g. from holy_csv.csv's Start_Chg/End_Chg columns) directly.
     Returns '' if either value is missing/unparseable."""
     if start_km is None or end_km is None:
         return ""
@@ -1263,7 +1503,7 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
 
     chainage_text: e.g. "15+200 to 17+200", shown on the intro card. No
     longer derived from the geojson labels -- pass chainage_text_from(...)
-    with the flight's own start/end chainage (e.g. from Video_final_list.csv's
+    with the flight's own start/end chainage (e.g. from holy_csv.csv's
     Start_Chg/End_Chg columns). Omitted entirely from the card if blank.
 
     title_lines: overrides the intro card's title (see build_intro_overlay);
@@ -1359,7 +1599,7 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
     keep = ((np.maximum(s_lat1, s_lat2) >= lat_min) & (np.minimum(s_lat1, s_lat2) <= lat_max) &
             (np.maximum(s_lon1, s_lon2) >= lon_min) & (np.minimum(s_lon1, s_lon2) <= lon_max))
     s_lon1, s_lat1, s_lon2, s_lat2, s_line = (a[keep] for a in (s_lon1, s_lat1, s_lon2, s_lat2, s_line))
-    labels = [(n, lo, la, ml) for n, lo, la, ml in labels
+    labels = [(n, lo, la, ml, mk) for n, lo, la, ml, mk in labels
               if lon_min <= lo <= lon_max and lat_min <= la <= lat_max]
 
     def glyph_bbox_overlaps_flight(rings):
@@ -1386,7 +1626,7 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
     s_elev1 = s_elev2 = label_elev = None
     if use_dem and len(s_lon1):
         coords = (list(zip(s_lat1, s_lon1)) + list(zip(s_lat2, s_lon2)) +
-                  [(la, lo) for _, lo, la, _ in labels])
+                  [(la, lo) for _, lo, la, _, _ in labels])
         log(f"Looking up DEM elevations for {len(coords)} vertices...")
         coords.append((float(trk_lats[0]), float(trk_lons[0])))
         try:
@@ -1403,7 +1643,7 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
             datum_shift = takeoff_elev - elev_of(float(trk_lats[0]), float(trk_lons[0]))
             s_elev1 = np.array([elev_of(la, lo) for la, lo in zip(s_lat1, s_lon1)]) + datum_shift
             s_elev2 = np.array([elev_of(la, lo) for la, lo in zip(s_lat2, s_lon2)]) + datum_shift
-            label_elev = [elev_of(la, lo) + datum_shift for _, lo, la, _ in labels]
+            label_elev = [elev_of(la, lo) + datum_shift for _, lo, la, _, _ in labels]
             log(f"  DEM datum shift (DJI abs_alt vs SRTM): {datum_shift:+.1f} m")
         except Exception as e:
             log(f"  WARNING: DEM lookup failed ({e}); falling back to flat plane at takeoff elevation")
@@ -1476,7 +1716,7 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
             red_px1, red_py1 = px1[vis_idx][red_mask], py1[vis_idx][red_mask]
             red_px2, red_py2 = px2[vis_idx][red_mask], py2[vis_idx][red_mask]
 
-        for j, (name, lon, lat, multi_line) in enumerate(labels):
+        for j, (name, lon, lat, multi_line, marker_kind) in enumerate(labels):
             if haversine(drone['lat'], drone['lon'], lat, lon) > LABEL_MAX_DISTANCE_M:
                 continue
             ground = (label_elev[j] + TERRAIN_OFFSET_M if label_elev is not None else terrain_elev)
@@ -1491,9 +1731,11 @@ def render_video(video_path, srt_path, output_path, correction=(0, 0, 0, 0, 0, 0
             label_on_right = label_side_cache[j]
             lx, ly = px + LABEL_HORIZONTAL_GAP_PX, py - LABEL_POINT_GAP_PX
             if 0 <= px <= width and 0 <= py <= height:
-                draw_point_marker(canvas, px, py)
+                draw_point_marker(canvas, px, py, marker_kind=marker_kind)
             if 0 <= lx <= width and 0 <= ly <= height:
-                draw_label(canvas, name, lx, ly, width, height, label_on_right=label_on_right, multi_line=multi_line)
+                text_color = EHT_LABEL_TEXT_COLOR_BGR if marker_kind == "tower" else (255, 255, 255)
+                draw_label(canvas, name, lx, ly, width, height, label_on_right=label_on_right, multi_line=multi_line,
+                          text_color_bgr=text_color)
 
         draw_glyph_fills(canvas, drone, glyph_fill_polygons, terrain_elev, width, height, SENSOR_WIDTH_MM,
                          dst_names_fill_color, DST_NAMES_FILL_ALPHA, dst_names_outline_color)

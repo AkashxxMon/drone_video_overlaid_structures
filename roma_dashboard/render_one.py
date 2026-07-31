@@ -54,6 +54,7 @@ def main():
     rc.render_video(args.video, args.srt, args.output, correction=tuple(args.correction),
                      use_dem=args.use_dem, max_duration_s=args.max_duration_s,
                      chainage_text=args.chainage_text, title_lines=args.title_lines, log=log)
+    rc.compress_video_nvenc(args.output, log=log)
     log(f"Done -> {args.output}")
 
 

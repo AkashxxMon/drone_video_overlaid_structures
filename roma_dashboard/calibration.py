@@ -72,6 +72,22 @@ def keyframe_indices(total_frames, n_keyframes, start_frame=START_FRAME):
     return idx
 
 
+def shifted_start_frame(total_frames, n_keyframes, start_frame=START_FRAME):
+    """start_frame offset by half the keyframe spacing keyframe_indices()
+    would use for this (total_frames, n_keyframes) -- gives a retry attempt
+    a genuinely different set of frame indices (same count, same spacing,
+    shifted) rather than re-deriving the identical positions. Used by
+    calibrate_video()'s retry-on-zero-sane-keyframes fallback (see
+    render_averaged_calibration.py)."""
+    n_keyframes = max(3, int(n_keyframes))
+    start = start_frame if total_frames > start_frame + n_keyframes else 0
+    end = total_frames - 1
+    if end <= start:
+        return start
+    spacing = (end - start) / (n_keyframes - 1)
+    return round(start + spacing / 2)
+
+
 def verify_seek_reliable(video_path, fps, test_idx=300, tol=5.0):
     cap = cv2.VideoCapture(str(video_path))
     cap.set(cv2.CAP_PROP_POS_FRAMES, test_idx)
@@ -95,6 +111,20 @@ class RomaTopKMatcher:
 
     _instance = None
     _lock = threading.Lock()
+    # Serializes the actual GPU forward pass (match_lock), separate from
+    # _lock (which only guards one-time singleton construction in get()).
+    # romatch's RegressionMatcher.match() is NOT safe to call concurrently
+    # from multiple threads on one shared model instance: every call does
+    # self.train(False) (mutates .training on every submodule in the tree),
+    # CNNandDinov2.forward() can mutate self.dinov2_vitl14[0] in place, and
+    # with the default upsample_preds=True it calls torch.cuda.empty_cache()
+    # MID-forward-pass -- a process-wide CUDA allocator operation that can
+    # stall or corrupt a different thread's in-flight forward pass. Holding
+    # match_lock for the whole body caps concurrency on this step to one
+    # physical forward pass at a time (across however many videos are being
+    # calibrated concurrently), which also keeps GPU memory usage flat at
+    # "one calibration's worth" instead of scaling with thread count.
+    match_lock = threading.Lock()
 
     @classmethod
     def get(cls, device='cpu'):
@@ -117,14 +147,15 @@ class RomaTopKMatcher:
     def match(self, real_bgr, synth_bgr, work_w, work_h, k):
         im_real = Image.fromarray(cv2.cvtColor(real_bgr, cv2.COLOR_BGR2RGB))
         im_synth = Image.fromarray(cv2.cvtColor(synth_bgr, cv2.COLOR_BGR2RGB))
-        warp, certainty = self.model.match(im_real, im_synth, device=self.device)
-        matches = warp.reshape(-1, 4)
-        cert = certainty.reshape(-1)
-        k = min(int(k), matches.shape[0])
-        top_cert, top_idx = torch.topk(cert, k)
-        top_matches = matches[top_idx]
-        kpts_real, kpts_synth = self.model.to_pixel_coordinates(top_matches, work_h, work_w, work_h, work_w)
-        return kpts_real.cpu().numpy(), kpts_synth.cpu().numpy(), top_cert.cpu().numpy()
+        with self.match_lock:
+            warp, certainty = self.model.match(im_real, im_synth, device=self.device)
+            matches = warp.reshape(-1, 4)
+            cert = certainty.reshape(-1)
+            k = min(int(k), matches.shape[0])
+            top_cert, top_idx = torch.topk(cert, k)
+            top_matches = matches[top_idx]
+            kpts_real, kpts_synth = self.model.to_pixel_coordinates(top_matches, work_h, work_w, work_h, work_w)
+            return kpts_real.cpu().numpy(), kpts_synth.cpu().numpy(), top_cert.cpu().numpy()
 
 
 def draw_matches(real_img, synth_img, pts_real, pts_synth, inlier_mask):
@@ -196,9 +227,16 @@ def process_keyframe(idx, t_s, drone, cap, mosaic, datum_shift, takeoff_elev,
     return record
 
 
-def run_calibration(video_path, srt_path, row_idx, n_keyframes, tie_points, state, state_lock, stop_event, log):
+def run_calibration(video_path, srt_path, row_idx, n_keyframes, tie_points, state, state_lock, stop_event, log,
+                     start_frame=START_FRAME):
     """Runs in a background thread; writes progress into `state` (dict) under
-    `state_lock` as each keyframe completes, so /api/status can poll it."""
+    `state_lock` as each keyframe completes, so /api/status can poll it.
+
+    start_frame: overrides START_FRAME as the floor of the evenly-spaced
+    keyframe range -- used by calibrate_video()'s retry-with-shifted-keyframes
+    fallback (see render_averaged_calibration.py) to get a genuinely
+    different set of frame indices than a prior failed attempt, without
+    changing n_keyframes/spacing itself."""
     try:
         out_dir = RUNS_DIR / str(row_idx)
         if out_dir.exists():
@@ -227,9 +265,9 @@ def run_calibration(video_path, srt_path, row_idx, n_keyframes, tie_points, stat
         native_w, native_h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         work_w, work_h = sr.working_resolution(native_w, native_h)
 
-        indices = keyframe_indices(total_frames, n_keyframes)
+        indices = keyframe_indices(total_frames, n_keyframes, start_frame=start_frame)
         log(f"{len(indices)} keyframes distributed across frames [{indices[0]}, {indices[-1]}] "
-            f"(of {total_frames} total, start floor={START_FRAME})")
+            f"(of {total_frames} total, start floor={start_frame})")
 
         log(f"RoMa device: {DEVICE}" + (" (no GPU detected, using CPU)" if DEVICE == 'cpu' else ""))
         matcher = RomaTopKMatcher.get(device=DEVICE)
@@ -237,6 +275,7 @@ def run_calibration(video_path, srt_path, row_idx, n_keyframes, tie_points, stat
         with state_lock:
             state['status'] = 'running'
             state['total_keyframes'] = len(indices)
+            state['total_frames'] = total_frames
             state['current'] = 0
             state['keyframes'] = []
 

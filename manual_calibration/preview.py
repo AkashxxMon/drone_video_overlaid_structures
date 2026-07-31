@@ -68,7 +68,7 @@ def render_frame(frame_bgr, drone, img_w, img_h, sensor_w_mm=None):
         if inside:
             cv2.line(canvas, pt1, pt2, geo['line_colors'][int(geo['s_line'][i])], rc.LINE_THICKNESS, cv2.LINE_AA)
 
-    for name, lon, lat, multi_line in geo['labels']:
+    for name, lon, lat, multi_line, marker_kind in geo['labels']:
         if rc.haversine(drone['lat'], drone['lon'], lat, lon) > rc.LABEL_MAX_DISTANCE_M:
             continue
         result = rc.project_point(drone, lon, lat, terrain_elev, img_w, img_h, sensor_w_mm)
@@ -79,8 +79,9 @@ def render_frame(frame_bgr, drone, img_w, img_h, sensor_w_mm=None):
         py = int(y + rc.LABEL_PULL_TO_CENTER * (img_h / 2.0 - y))
         lx, ly = px + 8, py - rc.LABEL_POINT_GAP_PX
         if 0 <= px <= img_w and 0 <= py <= img_h:
-            rc.draw_point_marker(canvas, px, py)
+            rc.draw_point_marker(canvas, px, py, marker_kind=marker_kind)
         if 0 <= lx <= img_w and 0 <= ly <= img_h:
-            rc.draw_label(canvas, name, lx, ly, img_w, img_h, multi_line=multi_line)
+            text_color = rc.EHT_LABEL_TEXT_COLOR_BGR if marker_kind == "tower" else (255, 255, 255)
+            rc.draw_label(canvas, name, lx, ly, img_w, img_h, multi_line=multi_line, text_color_bgr=text_color)
 
     return canvas

@@ -29,6 +29,8 @@ const state = {
   cfg: null,
   frame: 0,
   rows: [],
+  sortKey: "index",
+  sortDir: 1, // 1 = ascending, -1 = descending
   currentRowIndex: null,
   offset: { yaw_offset_deg: 0, pitch_offset_deg: 0, roll_offset_deg: 0,
             pos_offset_east_m: 0, pos_offset_north_m: 0, pos_offset_up_m: 0 },
@@ -94,23 +96,52 @@ function updateGenerateButtonVisibility() {
   $("btnGenerate").style.display = allDone ? "" : "none";
 }
 
-function formatOffsets(offsets) {
-  if (!offsets) return "--";
-  return OFFSET_KEYS.map((k) => (+offsets[k] || 0).toFixed(2)).join(" / ");
+function sortedRows() {
+  const key = state.sortKey, dir = state.sortDir;
+  const val = (r) => {
+    if (OFFSET_KEYS.includes(key)) return +(r.offsets && r.offsets[key]) || 0;
+    switch (key) {
+      case "vid_id": {
+        const n = parseFloat(r.vid_id);
+        return Number.isNaN(n) ? (r.vid_id || "") : n;
+      }
+      case "name": return r.name || "";
+      case "video_exists": return r.video_exists ? 1 : 0;
+      case "srt_found": return r.srt_found ? 1 : 0;
+      case "index":
+      default: return r.index;
+    }
+  };
+  return [...state.rows].sort((a, b) => {
+    const va = val(a), vb = val(b);
+    if (va < vb) return -1 * dir;
+    if (va > vb) return 1 * dir;
+    return a.index - b.index; // stable tiebreak
+  });
+}
+
+function updateSortHeaders() {
+  document.querySelectorAll("#rowsTable thead th[data-sort]").forEach((th) => {
+    th.classList.toggle("sort-active", th.dataset.sort === state.sortKey);
+    th.dataset.sortDir = th.dataset.sort === state.sortKey ? (state.sortDir === 1 ? "asc" : "desc") : "";
+  });
 }
 
 function renderRowsTable() {
+  updateSortHeaders();
   const tb = $("rowsTable").querySelector("tbody");
   tb.innerHTML = "";
-  state.rows.forEach((r) => {
+  sortedRows().forEach((r) => {
     const tr = document.createElement("tr");
     if (r.index === state.currentRowIndex) tr.classList.add("row-current");
+    const offsetCls = r.has_offsets ? "row-ok" : "row-muted";
+    const offsetCells = OFFSET_KEYS.map((k) =>
+      `<td class="${offsetCls}">${(+((r.offsets || {})[k]) || 0).toFixed(2)}</td>`).join("");
     tr.innerHTML =
-      `<td>${r.index}</td><td>${r.name}</td>` +
+      `<td>${r.index}</td><td>${r.vid_id ?? ""}</td><td>${r.name}</td>` +
       `<td class="${r.video_exists ? "row-ok" : "row-bad"}">${r.video_exists ? "OK" : "missing"}</td>` +
       `<td class="${r.srt_found ? "row-ok" : "row-bad"}">${r.srt_found ? "OK" : "missing"}</td>` +
-      `<td class="${r.has_offsets ? "row-ok" : "row-muted"}" title="yaw/pitch/roll/east/north/up">` +
-        `${formatOffsets(r.offsets)}</td>`;
+      offsetCells;
     tr.addEventListener("click", () => loadRow(r.index));
     tb.appendChild(tr);
   });
@@ -309,6 +340,19 @@ function draw() {
 /* ---------------- actions ---------------- */
 
 function initControls() {
+  document.querySelectorAll("#rowsTable thead th[data-sort]").forEach((th) => {
+    th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      if (state.sortKey === key) {
+        state.sortDir *= -1;
+      } else {
+        state.sortKey = key;
+        state.sortDir = 1;
+      }
+      renderRowsTable();
+    });
+  });
+
   $("btnGo").onclick = () => showFrame(parseInt($("frameInput").value || "0", 10), false);
   $("frameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnGo").click(); });
   $("btnPrev").onclick = () => showFrame(state.frame - 1, false);
