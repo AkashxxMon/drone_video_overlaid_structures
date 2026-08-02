@@ -19,6 +19,10 @@ __pycache__/
 out.log
 err.log
 
+# GIS source data (large, org-internal -- kept locally, not in git)
+shared/geojsons/*.geojson
+shared/exported_geojson/*.geojson
+
 # OS
 Thumbs.db
 .DS_Store

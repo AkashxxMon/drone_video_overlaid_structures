@@ -15,7 +15,7 @@ Three folders, split by what they're for:
 
 1. Python 3.10+
 2. `pip install -r requirements.txt` (Flask, OpenCV, NumPy, Pillow, rasterio, romatch)
-3. Windows only -- the intro title card renders with `C:\Windows\Fonts\segoeui.ttf` / `segoeuib.ttf`
+3. Linux -- the intro title card renders with the Liberation fonts at `/usr/share/fonts/truetype/liberation/` (`LiberationSans-Bold.ttf` / `LiberationSans-Regular.ttf`, see `INTRO_FONT_DIR` in `shared/render_core.py`). Install via `apt install fonts-liberation` if missing.
 4. Needs SMB access to `\\145.145.53.17\Survey_data\...` (that's where the videos/SRTs/outputs actually live; only the CSV, geojsons, and code are local to this folder)
 5. RoMa's model weights (RoMa + DINOv2 backbone) live in `roma_dashboard/model_cache/` and are gitignored (too large for git). On a fresh clone, the first calibration run auto-downloads them there (~1.7GB, needs internet); to skip that, copy an existing `model_cache/` folder over separately.
 
