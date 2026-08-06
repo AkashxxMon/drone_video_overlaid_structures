@@ -21,6 +21,10 @@ err.log
 roma_dashboard/*_log*.txt
 roma_dashboard/batch_run_*.log
 
+# GIS source data (large, org-internal -- kept locally, not in git)
+shared/geojsons/*.geojson
+shared/exported_geojson/*.geojson
+
 # OS
 Thumbs.db
 .DS_Store

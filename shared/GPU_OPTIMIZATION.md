@@ -1,28 +1,39 @@
-# GPU Optimization & Test Rendering Guide
+# Video Rendering & Test Clip Guide
 
-## Changes Made
+## Current Behavior
 
-### 1. GPU-Accelerated Video Encoding with FFmpeg + NVIDIA NVENC
+### 1. Video Encoding
 - **File**: `render_core.py`
-- Added `FFmpegWriter` class for GPU-accelerated encoding
-- Uses **NVIDIA HEVC NVENC** GPU encoder (5-10x faster than CPU)
-- Automatically detects CUDA and switches to GPU if available
-- Falls back to software H.264 if GPU unavailable
-- **Status**: ✅ FFmpeg with NVIDIA NVENC support DETECTED on this system!
+- The per-frame overlay pass (`_get_video_writer_codec`) always writes
+  software `mp4v` via plain `cv2.VideoWriter` -- **no GPU acceleration at
+  this stage.** An earlier version of this doc described a planned
+  `FFmpegWriter` class doing GPU encoding at this step; that was never built,
+  and the doc previously (and wrongly) described it as already working.
+- That raw `mp4v` file is then **re-encoded via a separate GPU pass**:
+  `compress_video_nvenc()` runs `ffmpeg -hwaccel cuda ... -c:v h264_nvenc`
+  right after `cv2.VideoWriter` finishes (GPU decode *and* encode), replacing
+  the mp4v original with a much smaller H.264 file. Called from
+  `manual_calibration/batch_render.py` and `roma_dashboard/render_one.py`
+  after every render. Concurrent NVENC sessions across processes are capped
+  at `NVENC_MAX_CONCURRENT=3` via flock-based lock files in `.nvenc_locks/`
+  (consumer GeForce cards cap simultaneous hardware-encode sessions at the
+  driver level, independent of VRAM). If `ffmpeg` isn't on `PATH`, or the
+  NVENC pass fails for any reason, it logs a warning and leaves the original
+  `mp4v` file in place rather than failing the render.
 
 ### 2. Test Clip Support
 - **Files**: `render_core.py`, `batch_render.py`
-- Added `max_duration_s` parameter to:
-  - `render_video()`
-  - `render_position_only()`
-- Allows rendering only the first N seconds for quick testing
+- `max_duration_s` parameter on `render_video()` / `render_position_only()`
+  renders only the first N seconds, for quick iteration.
 
-### 3. Local Output Directory
+### 3. Output Directory
 - **Files**: `render_core.py`, `batch_render.py`, `server.py`
-- **Default location**: `~/drone_calibration_output/` (local user home directory)
-- Output files no longer saved to network video path
-- New function `get_output_path()` handles output directory creation
-- Customizable via `--output-dir` flag in batch_render.py
+- Default output location is `render_core.OUTPUT_BASE_DIR`, which currently
+  points at the network share (`\\145.145.51.51\...\01. Andal - Dankuni\`) --
+  **not** a local directory. Override per-run with `--output-dir` in
+  `batch_render.py` (e.g. a local path) if the network share is slow or
+  unavailable.
+- `get_output_path()` creates the target directory if it doesn't exist.
 
 ## Test Commands
 
@@ -32,97 +43,29 @@
 python batch_render.py --test-clip 25
 ```
 
-Output will be saved to: `\\145.145.51.51\2923 - EWDFC DPR Updation\03.Report\05. Drone Videography\01. Andal - Dankuni\`
-
-### Full Batch Render (All Videos - Resume from #8)
+### Full Batch Render (resumes from CSV `rendered` flag)
 
 ```bash
 python batch_render.py
 ```
 
-Skips first 7 already-rendered videos, starts from video #8.
+Rows already marked `rendered` in the CSV are skipped.
 
-### Custom Output Directory (if needed)
+### Custom Output Directory
 
 ```bash
 python batch_render.py --test-clip 25 --output-dir "D:\local_output"
 ```
 
-### Expected Output
-```
-Output directory: \\145.145.51.51\2923 - EWDFC DPR Updation\03.Report\05. Drone Videography\01. Andal - Dankuni
-=== [1/45] DJI_20260709103913_0001_V ===
-  SKIP: already rendered
-
-=== [2/45] DJI_20260709104302_0002_V ===
-  SKIP: already rendered
-  ...
-=== [8/45] DJI_20260617130331_0001_V ===
-Video: 1920x1080 @ 30.00fps, 11000 frames
-🚀 Using NVIDIA HEVC NVENC GPU encoder (FFmpeg)
-Using encoder: NVIDIA HEVC NVENC GPU
-  processed 300 frames (300/11000)...
-  processed 600 frames (600/11000)...
-Done. Output: \\145.145.51.51\2923 - EWDFC DPR Updation\03.Report\05. Drone Videography\01. Andal - Dankuni\DJI_20260617130331_0001_V_overlaid_1080p.mp4
-  ✓ Marked as rendered in CSV
-```
-
-**GPU Utilization during render**: 80-95% on Video Encode ✅
-
 ## Performance Notes
 
-### With GPU (NVIDIA NVENC)
-- Encoding time: ~2-3 min for 25s of 1080p video
-- Speedup: 5-10x faster than software encoding
-- Requires: NVIDIA GPU + CUDA support in OpenCV
-
-### Without GPU (Software mp4v)
-- Encoding time: ~15-30 min for 25s of 1080p video
-- Falls back automatically if GPU unavailable
-- Works on all systems
-
-## GPU Prerequisites
-
-To enable GPU acceleration:
-
-1. **NVIDIA GPU Required** (GeForce RTX, Quadro, Tesla, etc.)
-2. **NVIDIA CUDA Toolkit**: https://developer.nvidia.com/cuda-downloads
-3. **OpenCV with CUDA Support**:
-   ```bash
-   pip install opencv-contrib-python
-   ```
-4. **PyCUDA** (optional, for GPU detection):
-   ```bash
-   pip install pycuda
-   ```
-
-## Output Directory Configuration
-
-### Default Behavior
-- All rendered videos are saved to: **`\\145.145.51.51\2923 - EWDFC DPR Updation\03.Report\05. Drone Videography\01. Andal - Dankuni\`**
-- Frame previews also save to this directory
-- Folder is created automatically if it doesn't exist
-
-### Custom Output Directory
-Specify with `--output-dir` flag if needed:
-
-```bash
-python batch_render.py --output-dir "D:\alternative_output"
-```
-
-Or in Python:
-```python
-import render_core
-output = render_core.get_output_path(
-    "video.mp4", 
-    suffix="_overlaid_1080p",
-    output_base_dir=r"\\network\path\to\output"
-)
-```
-
-## Verification
-
-To check if GPU encoding is available:
+The per-frame overlay pass is software `mp4v` regardless of GPU availability
+-- expect its time to scale with frame count and overlay complexity (DEM
+lookups, tie-point drawing), not GPU compute. The separate NVENC re-encode
+pass afterward (`compress_video_nvenc`) is where the GPU actually helps:
+NVENC hardware encode is significantly faster than a CPU H.264 re-encode
+would be, and produces a much smaller file at the same visual quality than
+the raw `mp4v` intermediate. To confirm the writer stage's codec:
 
 ```python
 import render_core
@@ -130,17 +73,24 @@ fourcc, codec_name = render_core._get_video_writer_codec()
 print(f"Using: {codec_name}")
 ```
 
-If output shows "NVIDIA NVENC H.264", GPU encoding is active.
+This always prints `MPEG-4 (mp4v)` -- that's expected; it does not reflect
+whether the NVENC re-encode pass actually ran. Check the render log for a
+`Compressed (NVENC h264, ...)` line (success) or a `WARNING: ffmpeg not
+found on PATH` / NVENC failure warning (skipped, raw mp4v kept) instead.
 
 ## Troubleshooting
 
 ### Files Still Going to Network Path
-If outputs are still saved to the network path, check:
-1. You're using the updated `batch_render.py` 
-2. You're not manually specifying output paths elsewhere
-3. Verify with: `python batch_render.py --help`
+This is the default behavior (see "Output Directory" above), not a bug.
+Pass `--output-dir` to redirect elsewhere.
 
-### Import Error for pycuda
-If you see `ImportError: No module named 'pycuda'`:
-- GPU detection will gracefully fall back to CPU encoding
-- Install CUDA support optionally: `pip install pycuda`
+### NVENC compression skipped / render stayed large
+Check the render log for one of:
+- `WARNING: ffmpeg not found on PATH` -- install ffmpeg (with NVENC support
+  built in) and make sure it's on `PATH`.
+- A `subprocess.CalledProcessError` from the NVENC step -- usually no
+  NVENC-capable GPU/driver on this machine, or `NVENC_MAX_CONCURRENT=3`
+  concurrent sessions already in use elsewhere on the same GPU (check for
+  other render processes). Either way, the raw `mp4v` render is left in
+  place untouched, so nothing is lost -- it's just bigger than the
+  NVENC-compressed version would have been.
