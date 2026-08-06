@@ -310,7 +310,6 @@ def write_geotiff(mosaic, out_path):
         for b in range(3):
             dst.write(rgb[:, :, b], b + 1)
 
-
 if __name__ == "__main__":
     import sys
     sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))

@@ -126,10 +126,27 @@ class RomaTopKMatcher:
     # "one calibration's worth" instead of scaling with thread count.
     match_lock = threading.Lock()
 
+    # Filenames torch.hub.load_state_dict_from_url() caches weights under
+    # (its basename-of-URL default) -- used only to log whether this call is
+    # about to download ~1.7GB or just load what's already on disk; if
+    # romatch ever changes these URLs this check just stops firing and the
+    # download happens silently as before, so it's advisory, not load-bearing.
+    _WEIGHT_FILENAMES = ("roma_outdoor.pth", "dinov2_vitl14_pretrain.pth")
+
     @classmethod
-    def get(cls, device='cpu'):
+    def _weights_cached(cls):
+        checkpoints_dir = Path(torch.hub.get_dir()) / "checkpoints"
+        return all((checkpoints_dir / name).exists() for name in cls._WEIGHT_FILENAMES)
+
+    @classmethod
+    def get(cls, device='cpu', log=print):
         with cls._lock:
             if cls._instance is None:
+                if not cls._weights_cached():
+                    log("RoMa/DINOv2 weights not found in model_cache/ -- "
+                        "downloading now (~1.7GB total, needs internet, one-time only)...")
+                else:
+                    log("Loading cached RoMa/DINOv2 weights from model_cache/...")
                 import torch.hub as hub
                 torch.hub._validate_not_a_forked_repo = lambda *a, **k: True
                 hub._check_repo_is_trusted = lambda *a, **k: True
@@ -138,6 +155,7 @@ class RomaTopKMatcher:
                 # extension, which isn't built/installed in this env; the
                 # pure-PyTorch fallback works fine, just somewhat slower.
                 cls._instance = cls(roma_outdoor(device=device, use_custom_corr=False), device)
+                log("RoMa model ready.")
             return cls._instance
 
     def __init__(self, model, device):
@@ -270,7 +288,7 @@ def run_calibration(video_path, srt_path, row_idx, n_keyframes, tie_points, stat
             f"(of {total_frames} total, start floor={start_frame})")
 
         log(f"RoMa device: {DEVICE}" + (" (no GPU detected, using CPU)" if DEVICE == 'cpu' else ""))
-        matcher = RomaTopKMatcher.get(device=DEVICE)
+        matcher = RomaTopKMatcher.get(device=DEVICE, log=log)
 
         with state_lock:
             state['status'] = 'running'

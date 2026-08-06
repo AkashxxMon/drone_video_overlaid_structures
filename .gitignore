@@ -18,6 +18,8 @@ __pycache__/
 *.log
 out.log
 err.log
+roma_dashboard/*_log*.txt
+roma_dashboard/batch_run_*.log
 
 # OS
 Thumbs.db
