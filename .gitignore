@@ -32,4 +32,5 @@ Thumbs.db
 # Claude Code local session config
 .claude/
 batch_render/
+commands_to_be_run.txt
 
