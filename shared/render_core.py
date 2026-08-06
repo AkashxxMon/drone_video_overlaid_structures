@@ -84,8 +84,6 @@ MASTER_LINE_COLOR_BY_FEATURE_TYPE = {
     'tick': COLOR_RED,
     'ROW': COLOR_MAGENTA,
 }
-LINE_COLOR_BGR = MASTER_LINE_COLOR_BGR_STR  # kept for callers/legend that still read this name
-
 DIST_BOUNDARY_COLOR_BGR_STR = COLOR_YELLOW
 DIST_BOUNDARY_DASH_M = 15.0  # dotted district line: solid for this many meters, gap for the same
 
@@ -147,7 +145,7 @@ NEAR_PLANE_M = 1.0
 
 # Final rendered videos' network destination -- \\145.145.51.51\2923 - EWDFC
 # DPR Updation\03. Report\05. Drone Videography\2000km, reached on this
-# Linux box through a local CIFS mount (see csv_rows.py/roma_csv_rows.py's
+# Linux box through a local CIFS mount (see csv_schema.py's
 # own UNC_TO_LOCAL_MOUNTS, same convention, kept here too since those modules
 # import render_core and a reverse import would be circular). A raw
 # "\\host\share\..." string is NOT a valid path on Linux -- pathlib treats
@@ -197,7 +195,8 @@ def _get_video_writer_codec(log=print):
 # rate-control/quality knobs and mp4v is CPU-only and comparatively huge for
 # the same visual quality, so every render is re-encoded to H.264 via
 # ffmpeg's NVENC hardware encoder right after cv2.VideoWriter finishes (see
-# render_one.py) -- decode+encode both happen on the GPU (-hwaccel cuda),
+# roma_dashboard/batch_roma_calibration.py's render_one_main()) --
+# decode+encode both happen on the GPU (-hwaccel cuda),
 # fully separate silicon from the CUDA cores RoMa calibration uses, so this
 # doesn't compete with calibration for GPU compute.
 # --------------------------------------------------------------------------
@@ -209,13 +208,14 @@ COMPRESS_NVENC_CQ = "26"          # constant-quality target (lower = better qual
 # Consumer NVIDIA GPUs (this pipeline's GeForce cards, not datacenter Teslas)
 # cap concurrent NVENC hardware-encode sessions at the DRIVER level -- around
 # 3-8 depending on driver/patch, regardless of VRAM headroom. batch_roma_
-# calibration.py launches up to --batch-size render_one.py subprocesses at
-# once (e.g. 50), and each one calls compress_video_nvenc the moment ITS OWN
-# render finishes -- with no limiter, renders finishing in a cluster would
-# fire off dozens of simultaneous ffmpeg NVENC calls, blowing past the
-# session cap (ffmpeg then errors out or the driver/GPU wedges).
+# calibration.py launches up to --batch-size render subprocesses (this same
+# file, re-invoked with --render-one) at once (e.g. 50), and each one calls
+# compress_video_nvenc the moment ITS OWN render finishes -- with no
+# limiter, renders finishing in a cluster would fire off dozens of
+# simultaneous ffmpeg NVENC calls, blowing past the session cap (ffmpeg then
+# errors out or the driver/GPU wedges).
 #
-# This is a cross-PROCESS limit (each render_one.py is a separate OS
+# This is a cross-PROCESS limit (each render subprocess is a separate OS
 # process, not a thread of this one), so an in-process threading.Semaphore
 # can't gate it -- instead this claims one of NVENC_MAX_CONCURRENT lock
 # files (flock, blocking) for the duration of the ffmpeg call, release on
@@ -1056,9 +1056,9 @@ def draw_disclaimer(canvas, frame_w, frame_h, text=None):
 
 
 def draw_legend(canvas, frame_w, frame_h):
-    """Returns the box's bottom y (frame_w // 80 margin's own top-anchor y if
-    there's no legend at all) -- unused by current callers, kept for any
-    future top-right panel that wants to stack directly below it."""
+    """Draws the legend box and returns its bottom y (or the margin's own
+    top-anchor y if there's no legend at all), so callers can stack other
+    panels directly below it."""
     margin = max(24, frame_w // 80)
     if not LEGEND_ENTRIES:
         return margin
@@ -1270,45 +1270,6 @@ def load_geometry_sources():
     return lines, labels, line_colors, glyph_fill_polygons
 
 
-def flight_chainage_range(records):
-    """Min/max "Chainage Km: X.XXX" value among labels this flight's render
-    would actually draw: either strictly within the flight's own lat/lon
-    bounding box (no slack at the start), or within LABEL_MAX_DISTANCE_M
-    (haversine, not a rectangular approximation of it) of the LAST frame --
-    the same radius render_video() itself uses to decide whether a label
-    gets drawn at all, applied only past the end, not the start.
-
-    Kept for manual_calibration/ (save_chainages_only.py, batch_render.py),
-    which still derives chainage this way. roma_dashboard no longer calls
-    this -- render_video()'s chainage_text is passed in explicitly instead
-    (see chainage_text_from). NOTE: the regex below already doesn't match
-    BRIDGES_POINTS_PATH's current label format ("CH: X+XXX.XXX", not
-    "Chainage Km: X.XXX"), so this has likely been returning None with
-    today's data regardless -- left as-is, not in scope to fix here."""
-    if not BRIDGES_POINTS_PATH:
-        return None
-
-    frames = sorted(records.keys())
-    end = records[frames[-1]]
-
-    lats = np.array([r['lat'] for r in records.values()])
-    lons = np.array([r['lon'] for r in records.values()])
-    lat_min, lat_max = lats.min(), lats.max()
-    lon_min, lon_max = lons.min(), lons.max()
-
-    _, labels, _ = parse_chainage_geojson(BRIDGES_POINTS_PATH)
-    km_values = []
-    for name, lo, la in labels:
-        m = re.search(r'Chainage\s*Km:\s*([\d.]+)', name)
-        if not m:
-            continue
-        in_bbox = lon_min <= lo <= lon_max and lat_min <= la <= lat_max
-        near_end = haversine(end['lat'], end['lon'], la, lo) <= LABEL_MAX_DISTANCE_M
-        if in_bbox or near_end:
-            km_values.append(float(m.group(1)))
-    return (min(km_values), max(km_values)) if km_values else None
-
-
 def format_chainage(km):
     """12.345 -> '12+345' (standard railway chainage notation: km + meters)."""
     whole = int(km)
@@ -1316,13 +1277,6 @@ def format_chainage(km):
     if meters == 1000:
         whole, meters = whole + 1, 0
     return f"{whole}+{meters:03d}"
-
-
-def chainage_text_for(records):
-    """'157+528 to 159+666', or '' if no chainage-labeled point is nearby.
-    Kept for manual_calibration/ -- see flight_chainage_range's docstring."""
-    r = flight_chainage_range(records)
-    return f"{format_chainage(r[0])} to {format_chainage(r[1])}" if r else ""
 
 
 def chainage_text_from(start_km, end_km):

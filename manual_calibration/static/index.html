@@ -22,6 +22,7 @@
     <button id="btnSave" class="primary">Save &amp; next</button>
     <button id="btnGenerateFrame">Generate frame</button>
     <button id="btnGenerate" class="generate" style="display:none" title="enabled once every row has saved offsets">Generate all videos</button>
+    <button id="btnGenerateSelected" class="generate" style="display:none" title="renders only the checked rows below">Generate selected</button>
   </div>
 </header>
 
@@ -60,6 +61,7 @@
     <table id="rowsTable">
       <thead>
         <tr>
+          <th><input type="checkbox" id="selectAllRows" title="select/deselect all"></th>
           <th data-sort="index">#</th>
           <th data-sort="vid_id">vid_id</th>
           <th data-sort="name">Name</th>

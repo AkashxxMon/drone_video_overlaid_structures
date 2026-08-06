@@ -38,6 +38,7 @@ const state = {
   scale: 0.3, viewX: 0, viewY: 0,
   frameImg: new Image(),
   frameLoaded: false,
+  selectedVidIds: new Set(),
 };
 
 const canvas = $("frameCanvas");
@@ -94,6 +95,7 @@ function updateGenerateButtonVisibility() {
   const calibratable = state.rows.filter((r) => r.video_exists && r.srt_found);
   const allDone = calibratable.length > 0 && calibratable.every((r) => r.has_offsets);
   $("btnGenerate").style.display = allDone ? "" : "none";
+  $("btnGenerateSelected").style.display = state.selectedVidIds.size > 0 ? "" : "none";
 }
 
 function sortedRows() {
@@ -137,11 +139,20 @@ function renderRowsTable() {
     const offsetCls = r.has_offsets ? "row-ok" : "row-muted";
     const offsetCells = OFFSET_KEYS.map((k) =>
       `<td class="${offsetCls}">${(+((r.offsets || {})[k]) || 0).toFixed(2)}</td>`).join("");
+    const checked = state.selectedVidIds.has(String(r.vid_id)) ? "checked" : "";
     tr.innerHTML =
+      `<td><input type="checkbox" class="row-select" ${checked}></td>` +
       `<td>${r.index}</td><td>${r.vid_id ?? ""}</td><td>${r.name}</td>` +
       `<td class="${r.video_exists ? "row-ok" : "row-bad"}">${r.video_exists ? "OK" : "missing"}</td>` +
       `<td class="${r.srt_found ? "row-ok" : "row-bad"}">${r.srt_found ? "OK" : "missing"}</td>` +
       offsetCells;
+    tr.querySelector(".row-select").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const vidId = String(r.vid_id);
+      if (e.target.checked) state.selectedVidIds.add(vidId);
+      else state.selectedVidIds.delete(vidId);
+      updateGenerateButtonVisibility();
+    });
     tr.addEventListener("click", () => loadRow(r.index));
     tb.appendChild(tr);
   });
@@ -390,6 +401,13 @@ function initControls() {
   });
   $("btnResetOffsets").onclick = () => setOffsets({});
 
+  $("selectAllRows").addEventListener("change", (e) => {
+    if (e.target.checked) state.rows.forEach((r) => state.selectedVidIds.add(String(r.vid_id)));
+    else state.selectedVidIds.clear();
+    renderRowsTable();
+    updateGenerateButtonVisibility();
+  });
+
   $("btnSave").onclick = async () => {
     if (state.currentRowIndex === null) return;
     const res = await (await fetch(`/api/rows/${state.currentRowIndex}/save`, {
@@ -420,6 +438,17 @@ function initControls() {
     const res = await (await fetch("/api/generate", { method: "POST" })).json();
     if (res.error) { $("genLog").textContent = res.error; return; }
     $("genLog").textContent = "batch generation started -- rendering every CSV row...";
+    pollGeneration();
+  };
+
+  $("btnGenerateSelected").onclick = async () => {
+    const vidIds = [...state.selectedVidIds];
+    const res = await (await fetch("/api/generate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vid_ids: vidIds }),
+    })).json();
+    if (res.error) { $("genLog").textContent = res.error; return; }
+    $("genLog").textContent = `batch generation started -- rendering ${vidIds.length} selected row(s)...`;
     pollGeneration();
   };
 }
@@ -453,7 +482,6 @@ function initResizer(handleId, targetId, axis, invert, onResize) {
     startSize = axis === "x" ? target.getBoundingClientRect().width : target.getBoundingClientRect().height;
     handle.classList.add("resizing");
     document.body.style.userSelect = "none";
-    console.log(`[resizer:${handleId}] mousedown startPos=${startPos} startSize=${startSize}`);
     e.preventDefault();
   });
 
@@ -464,8 +492,6 @@ function initResizer(handleId, targetId, axis, invert, onResize) {
     if (invert) delta = -delta;
     const size = Math.max(minSize, startSize + delta);
     target.style.flex = `0 0 ${size}px`;
-    console.log(`[resizer:${handleId}] mousemove pos=${pos} delta=${delta} size=${size} ` +
-                `actualHeight=${target.getBoundingClientRect().height} actualWidth=${target.getBoundingClientRect().width}`);
     if (onResize) onResize();
   });
 

@@ -4,7 +4,7 @@ Video-list calibration dashboard -- local Flask backend.
 Serves the single-page frontend, exact video frames (server-decoded JPEG,
 frame-accurate unlike HTML5 seeking) with the live overlay preview burned in,
 the geojson layers + SRT track for the Leaflet reference map, and the
-per-video 6-DOF offset workflow driven by the CSV video list (csv_rows.py):
+per-video 6-DOF offset workflow driven by the CSV video list (csv_schema.py):
 load a row -> tune yaw/pitch/roll/east/north/up by eye against the live
 preview -> Save (persists the row's offsets to the CSV and advances to the
 next loadable row) -> once the whole list is done, Generate renders every
@@ -33,7 +33,7 @@ APP_DIR = Path(__file__).parent
 sys.path.insert(0, str(APP_DIR))
 sys.path.insert(0, str(APP_DIR.parent / "shared"))
 
-import csv_rows  # noqa: E402
+import csv_schema  # noqa: E402
 import preview  # noqa: E402
 import render_core as rc  # noqa: E402
 
@@ -128,14 +128,14 @@ GEN_LOCK = threading.Lock()
 def _load_row(idx):
     """Loads CSV row `idx` into VS. Raises RuntimeError with a clear message
     if the row's video or SRT can't be resolved."""
-    rows = csv_rows.load_rows()
+    rows = csv_schema.manual_load_rows()
     if not (0 <= idx < len(rows)):
         raise RuntimeError(f"no such row: {idx}")
     row = rows[idx]
     video_path = Path(row.get("FullName", ""))
     if not video_path.exists():
         raise RuntimeError(f"video not found: {video_path}")
-    srt_path = csv_rows.resolve_srt(row)
+    srt_path = csv_schema.resolve_srt(row)
     if srt_path is None:
         raise RuntimeError(f"no .SRT found in: {row.get('SRT_paths') or '(empty)'}")
     VS.load(idx, video_path, srt_path)
@@ -156,7 +156,7 @@ def api_config():
 
 @app.get("/api/rows")
 def api_rows():
-    rows = csv_rows.load_rows()
+    rows = csv_schema.manual_load_rows()
     out = []
     for i, row in enumerate(rows):
         out.append({
@@ -164,9 +164,9 @@ def api_rows():
             "vid_id": row.get("vid_id", ""),
             "name": row.get("Name", ""),
             "video_exists": Path(row.get("FullName", "")).exists(),
-            "srt_found": csv_rows.resolve_srt(row) is not None,
-            "has_offsets": csv_rows.row_has_offsets(row),
-            "offsets": csv_rows.row_offsets_dict(row),
+            "srt_found": csv_schema.resolve_srt(row) is not None,
+            "has_offsets": csv_schema.manual_row_has_offsets(row),
+            "offsets": csv_schema.manual_row_offsets_dict(row),
         })
     return jsonify(out)
 
@@ -177,23 +177,23 @@ def api_rows_load(idx):
         row = _load_row(idx)
     except RuntimeError as e:
         return jsonify({"error": str(e)}), 404
-    return jsonify({**VS.config(), "calibration": csv_rows.row_offsets_dict(row)})
+    return jsonify({**VS.config(), "calibration": csv_schema.manual_row_offsets_dict(row)})
 
 
 @app.post("/api/rows/<int:idx>/save")
 def api_rows_save(idx):
-    rows = csv_rows.load_rows()
+    rows = csv_schema.manual_load_rows()
     if not (0 <= idx < len(rows)):
         return jsonify({"error": f"no such row: {idx}"}), 404
     calib_vals = (request.get_json(silent=True) or {}).get("calibration", {})
-    offsets = {k: float(calib_vals.get(k, 0.0) or 0.0) for k in csv_rows.OFFSET_COLUMNS}
+    offsets = {k: float(calib_vals.get(k, 0.0) or 0.0) for k in csv_schema.OFFSET_COLUMNS}
     # Writes ONLY this one row's dyaw/dpitch/droll/de/dn/du + calibrated
     # columns in holy_csv.csv -- not the whole rows list.
     # Matched by vid_id, the only column guaranteed unique per row --
     # `Name`/stem is NOT unique (several older bare-filename videos like
     # "DJI_0002" appear at multiple vid_ids from different flights).
-    csv_rows.save_row_offsets(rows[idx]["vid_id"], offsets)
-    next_index = csv_rows.first_loadable_index(rows, start=idx + 1)
+    csv_schema.manual_save_row_offsets(rows[idx]["vid_id"], offsets)
+    next_index = csv_schema.first_loadable_index(rows, start=idx + 1)
     return jsonify({"saved": True, "next_index": next_index})
 
 
@@ -291,12 +291,17 @@ def api_generate_frame():
 
 @app.post("/api/generate")
 def api_generate():
-    """Batch-renders EVERY CSV row (not just the currently loaded one), using
-    each row's saved offsets -- see batch_render.py."""
+    """Batch-renders CSV rows using each row's saved offsets -- see
+    batch_render.py. Renders every row by default; pass a JSON body of
+    {"vid_ids": [...]} to render only those rows instead."""
+    body = request.get_json(silent=True) or {}
+    vid_ids = [str(v) for v in (body.get("vid_ids") or [])]
     with GEN_LOCK:
         if GEN["proc"] is not None and GEN["proc"].poll() is None:
             return jsonify({"error": "a generation is already running"}), 409
         cmd = [sys.executable, str(APP_DIR / "batch_render.py")]
+        if vid_ids:
+            cmd += ["--vid-ids", ",".join(vid_ids)]
         GEN["log"] = [" ".join(cmd)]
         GEN["output"] = None
         GEN["started_at"] = time.time()
@@ -327,10 +332,10 @@ def api_generate_status():
 
 if __name__ == "__main__":
     print("Loading video list from CSV...")
-    _rows = csv_rows.load_rows()
-    _start = csv_rows.first_loadable_index(_rows)
+    _rows = csv_schema.manual_load_rows()
+    _start = csv_schema.first_loadable_index(_rows)
     if _start is None:
-        print(f"  WARNING: no row in {csv_rows.CSV_PATH} has both a video and a resolvable SRT -- "
+        print(f"  WARNING: no row in {csv_schema.CSV_PATH} has both a video and a resolvable SRT -- "
               f"nothing loaded. Fix the CSV, then reload the dashboard.")
     else:
         _load_row(_start)

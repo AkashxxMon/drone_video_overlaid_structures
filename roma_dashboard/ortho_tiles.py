@@ -95,14 +95,6 @@ def deg2num(lat_deg, lon_deg, zoom):
     return xtile, ytile
 
 
-def num2deg(xtile, ytile, zoom):
-    """Inverse of deg2num: continuous tile coordinates -> (lat, lon)."""
-    n = 2.0 ** zoom
-    lon_deg = xtile / n * 360.0 - 180.0
-    lat_rad = math.atan(math.sinh(math.pi * (1 - 2 * ytile / n)))
-    return math.degrees(lat_rad), lon_deg
-
-
 def ground_m_per_px(lat_deg, zoom):
     """Real-world ground resolution (accounts for Web Mercator's cos(lat) scale
     distortion) -- NOT the same as the projected-meters-per-pixel used for the
@@ -165,17 +157,6 @@ class Mosaic:
         self.global_x0 = global_x0
         self.global_y0 = global_y0
 
-    def sample_latlon(self, lat, lon):
-        """Bilinear color sample, or None if outside the mosaic."""
-        xt, yt = deg2num(lat, lon, self.zoom)
-        px = xt * TILE_SIZE - self.global_x0 * TILE_SIZE
-        py = yt * TILE_SIZE - self.global_y0 * TILE_SIZE
-        h, w = self.image.shape[:2]
-        if not (0 <= px < w and 0 <= py < h):
-            return None
-        colors, valid = self.sample_latlon_bulk(np.array([lat]), np.array([lon]))
-        return colors[0] if valid[0] else None
-
     def sample_latlon_bulk(self, lats, lons):
         """Vectorized bilinear sampling for numpy arrays of lat/lon. Nearest-
         neighbor left hard tile-pixel edges in the synthetic render's
@@ -206,11 +187,6 @@ class Mosaic:
         colors = np.clip(top * (1 - wy) + bot * wy, 0, 255).astype(np.uint8)
         colors[~valid] = 0
         return colors, valid
-
-    def meta(self):
-        h, w = self.image.shape[:2]
-        return {"zoom": self.zoom, "global_x0": self.global_x0, "global_y0": self.global_y0,
-                "width_px": w, "height_px": h}
 
 
 def _mosaic_cache_key(lat_min, lat_max, lon_min, lon_max, zoom):

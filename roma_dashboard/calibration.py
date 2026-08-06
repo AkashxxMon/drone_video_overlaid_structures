@@ -1,6 +1,5 @@
 """
-Core calibration engine, shared by the RoMa parameter-tuning dashboard
-(server.py) and the CLI pipeline (render_averaged_calibration.py).
+Core calibration engine, used by the CLI pipeline (batch_roma_calibration.py).
 
 Design notes:
 - Keyframes are distributed across [START_FRAME, last_frame], never before
@@ -78,7 +77,7 @@ def shifted_start_frame(total_frames, n_keyframes, start_frame=START_FRAME):
     a genuinely different set of frame indices (same count, same spacing,
     shifted) rather than re-deriving the identical positions. Used by
     calibrate_video()'s retry-on-zero-sane-keyframes fallback (see
-    render_averaged_calibration.py)."""
+    batch_roma_calibration.py)."""
     n_keyframes = max(3, int(n_keyframes))
     start = start_frame if total_frames > start_frame + n_keyframes else 0
     end = total_frames - 1
@@ -86,23 +85,6 @@ def shifted_start_frame(total_frames, n_keyframes, start_frame=START_FRAME):
         return start
     spacing = (end - start) / (n_keyframes - 1)
     return round(start + spacing / 2)
-
-
-def verify_seek_reliable(video_path, fps, test_idx=300, tol=5.0):
-    cap = cv2.VideoCapture(str(video_path))
-    cap.set(cv2.CAP_PROP_POS_FRAMES, test_idx)
-    ok1, f1 = cap.read()
-    cap.release()
-    cap = cv2.VideoCapture(str(video_path))
-    for _ in range(test_idx + 1):
-        ok2, f2 = cap.read()
-        if not ok2:
-            break
-    cap.release()
-    if not (ok1 and ok2):
-        return False
-    diff = float(np.mean(np.abs(f1.astype(np.int16) - f2.astype(np.int16))))
-    return diff <= tol
 
 
 class RomaTopKMatcher:
@@ -252,7 +234,7 @@ def run_calibration(video_path, srt_path, row_idx, n_keyframes, tie_points, stat
 
     start_frame: overrides START_FRAME as the floor of the evenly-spaced
     keyframe range -- used by calibrate_video()'s retry-with-shifted-keyframes
-    fallback (see render_averaged_calibration.py) to get a genuinely
+    fallback (see batch_roma_calibration.py) to get a genuinely
     different set of frame indices than a prior failed attempt, without
     changing n_keyframes/spacing itself."""
     try:

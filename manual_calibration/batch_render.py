@@ -3,6 +3,11 @@ Batch-renders every CSV row (video + resolved SRT + saved 6-DOF offset) into
 its own overlaid output video, one at a time. Spawned as a subprocess by
 server.py's /api/generate so progress streams live to the dashboard; can
 also be run standalone: py batch_render.py [--test-clip 25] [--output-dir C:\local\path]
+[--vid-ids 12,47,103]
+
+--vid-ids restricts the batch to just those rows (matched by the CSV's own
+vid_id column) instead of every row -- omit it to render everything, same as
+before this option existed.
 """
 
 import argparse
@@ -10,12 +15,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "shared"))
-import csv_rows  # noqa: E402
+import csv_schema  # noqa: E402
 import render_core  # noqa: E402
 
 
-def main(max_duration_s=None, output_dir=None):
-    rows = csv_rows.load_rows()
+def main(max_duration_s=None, output_dir=None, vid_ids=None):
+    rows = csv_schema.manual_load_rows()
+    if vid_ids:
+        wanted = {str(v).strip() for v in vid_ids}
+        rows = [r for r in rows if str(r.get("vid_id", "")).strip() in wanted]
     total = len(rows)
     done = skipped = failed = already_done = 0
 
@@ -31,13 +39,13 @@ def main(max_duration_s=None, output_dir=None):
         vid_id = row.get("vid_id")
         print(f"\n=== [{i + 1}/{total}] {name} (vid_id={vid_id}) ===")
 
-        if csv_rows.row_skipped(row):
+        if csv_schema.row_skipped(row):
             print(f"  SKIP: marked Skip=yes")
             skipped += 1
             continue
 
         # Skip if already rendered (unless test mode)
-        if not max_duration_s and csv_rows.is_row_rendered(row):
+        if not max_duration_s and csv_schema.manual_is_row_rendered(row):
             print(f"  SKIP: already rendered")
             already_done += 1
             continue
@@ -47,14 +55,14 @@ def main(max_duration_s=None, output_dir=None):
             print(f"  SKIP: video not found at {video_path}")
             skipped += 1
             continue
-        srt_path = csv_rows.resolve_srt(row)
+        srt_path = csv_schema.resolve_srt(row)
         if srt_path is None:
             print(f"  SKIP: no .SRT found in {row.get('SRT_paths') or '(empty)'}")
             skipped += 1
             continue
 
-        correction = csv_rows.row_correction(row)
-        if not csv_rows.row_has_offsets(row):
+        correction = csv_schema.manual_row_correction(row)
+        if not csv_schema.manual_row_has_offsets(row):
             print("  NOTE: no saved offsets for this row -- rendering with raw (uncorrected) telemetry")
 
         chainage_text = render_core.chainage_text_from(row.get("start_chg"), row.get("end_chg"))
@@ -73,7 +81,7 @@ def main(max_duration_s=None, output_dir=None):
             # this row's render_status column, not the whole CSV. Matched
             # by vid_id (the only column guaranteed unique per row).
             if not max_duration_s:
-                csv_rows.mark_rendered(vid_id)
+                csv_schema.manual_mark_rendered(vid_id)
                 print(f"  ✓ Marked as rendered in CSV")
 
             done += 1
@@ -90,5 +98,8 @@ if __name__ == "__main__":
                         help="Render only first N seconds of each video (for testing)")
     parser.add_argument("--output-dir", type=str, default=None,
                         help="Output directory for rendered videos (default: ~/drone_calibration_output)")
+    parser.add_argument("--vid-ids", type=str, default=None,
+                        help="Comma-separated vid_id list to render just those rows (default: every row)")
     args = parser.parse_args()
-    main(max_duration_s=args.test_clip, output_dir=args.output_dir)
+    vid_ids = args.vid_ids.split(",") if args.vid_ids else None
+    main(max_duration_s=args.test_clip, output_dir=args.output_dir, vid_ids=vid_ids)

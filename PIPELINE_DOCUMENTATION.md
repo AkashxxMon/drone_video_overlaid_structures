@@ -197,10 +197,9 @@ using `ffmpeg -hwaccel cuda ... -c:v h264_nvenc` into a `.compressing` temp file
 atomically replacing the original on success (silently no-ops, keeping the mp4v
 original, if ffmpeg/NVENC isn't available). Concurrent NVENC sessions are capped at
 `NVENC_MAX_CONCURRENT=3` via `flock`-based lock files in `.nvenc_locks/` (a real
-limit on consumer GeForce cards' hardware encoder). See also
-[`shared/GPU_OPTIMIZATION.md`](shared/GPU_OPTIMIZATION.md) for the original
-GPU-encoding investigation notes and benchmark numbers (5–10x speedup with NVENC vs
-software).
+limit on consumer GeForce cards' hardware encoder). See the top-level
+[README.md, §6](README.md#6-gpu-video-compression-nvenc) for current details --
+`shared/GPU_OPTIMIZATION.md` (referenced here previously) has been folded into it.
 
 #### Chainage formatting
 
@@ -261,7 +260,8 @@ mount points (`/home/geoint/network_storage`, `/home/geoint/network_storage_e`) 
 - `shared/assets/` — `aarvee_logo.png`, `DFCCIL_logo.png` for the intro card.
 - `shared/dem_cache.json` — persistent SRTM elevation cache for the production
   corridor.
-- `shared/GPU_OPTIMIZATION.md` — NVENC setup/benchmark notes.
+- GPU/NVENC setup notes now live in the top-level [README.md, §6](README.md#6-gpu-video-compression-nvenc)
+  (`shared/GPU_OPTIMIZATION.md` used to hold these, folded in and removed).
 - `shared/holy_csv.csv` (+ stray `.csv` copies in the repo root — see §5.2) — the
   single source of truth for every video's metadata and calibration.
 
