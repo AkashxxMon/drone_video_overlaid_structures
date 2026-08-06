@@ -1,7 +1,7 @@
 # Drone Video Calibration Dashboard
-** Drone videos are required to be drapped with alignment geojsons in the exact position as it would be in GIS map viewer. For that This pipeline is using Pinhole camera Algorithm for projecting the geojson in the drone video. but due to to drone telemetry error, 6 parameters(Yaw, Pitch, Roll, x, y and z) are a little off and misaligned and it is causing deviations from the actual intended path. 
+**Drone videos are required to be drapped with alignment geojsons in the exact position as it would be in GIS map viewer. For that This pipeline is using Pinhole camera Algorithm for projecting the geojson in the drone video. but due to to drone telemetry error, 6 parameters(Yaw, Pitch, Roll, x, y and z) are a little off and misaligned and it is causing deviations from the actual intended path.**
 
-Hence a manual dashboard is made at 1st to manually correct those devialtions using sliders, but later on an automated pipeline that used google map API alsong with SRT data to estimate pose of the drone camera is set. This will be used to feature match using RoMA model, and after feature matching via Perspective n Points and RanSAC (openCV), it will eliminate the calibration errors by itself without manual intervention.**
+**Hence a manual dashboard is made at 1st to manually correct those devialtions using sliders, but later on an automated pipeline that used google map API alsong with SRT data to estimate pose of the drone camera is set. This will be used to feature match using RoMA model, and after feature matching via Perspective n Points and RanSAC (openCV), it will eliminate the calibration errors by itself without manual intervention.**
 
 Drone flight videos come with a telemetry file (`.SRT`) that records the
 drone's claimed position and orientation for every frame. That claimed pose
